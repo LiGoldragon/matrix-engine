@@ -535,3 +535,107 @@ fn a_matrix_path_with_no_memory_file_beside_it_opens_a_new_store() {
     drop(engine);
     assert!(path.exists());
 }
+
+#[test]
+fn an_old_writer_is_refused_the_legacy_file_while_a_reopened_matrix_engine_is_open() {
+    let site = Site::with_legacy_store();
+    drop(site.open());
+
+    // The reopen upgrades nothing, and still holds the legacy file.
+    let store = site.open();
+    assert!(store.engine.suffix_upgrade().is_none());
+    let refusal = site
+        .old_writer()
+        .err()
+        .expect("the old writer is refused while the reopened engine serves");
+    assert!(is_already_open(&refusal), "unexpected refusal: {refusal}");
+    store.assert_fixture_rows();
+    drop(store);
+    drop(
+        site.old_writer()
+            .expect("the old writer opens after the engine drops"),
+    );
+}
+
+#[test]
+fn a_second_matrix_engine_is_refused_while_the_first_serves_the_upgraded_store() {
+    let site = Site::with_legacy_store();
+    let upgrading = site.open();
+    assert!(Engine::open(site.request()).is_err());
+    drop(upgrading);
+
+    let reopened = site.open();
+    assert!(Engine::open(site.request()).is_err());
+    reopened.assert_fixture_rows();
+}
+
+#[test]
+fn a_promotion_failed_after_the_copy_leaves_the_legacy_store_alone_authoritative() {
+    let site = Site::with_legacy_store();
+    let before = Condition::of(&site.legacy_path());
+    assert!(Engine::open(site.request().interrupted_at(OpenFault::AfterUpgradeCopied)).is_err());
+    // No matrix file exists to be written: the legacy file stays the one store,
+    // unchanged, and its fence went with the failed open.
+    assert!(!site.path().exists());
+    assert_eq!(Condition::of(&site.legacy_path()).digest, before.digest);
+    let writer = site
+        .old_writer()
+        .expect("the legacy store is open to one writer");
+    assert!(matches!(
+        Engine::open(site.request()),
+        Err(Error::LegacyStoreHeld { .. })
+    ));
+    assert!(!site.path().exists());
+    drop(writer);
+}
+
+#[test]
+fn a_promotion_failed_after_the_rename_leaves_the_matrix_store_alone_authoritative() {
+    let site = Site::with_legacy_store();
+    assert!(
+        Engine::open(
+            site.request()
+                .interrupted_at(OpenFault::AfterUpgradeRenamed)
+        )
+        .is_err()
+    );
+    assert!(site.path().exists());
+    // The next open serves the matrix file, fenced against the legacy writer.
+    let store = site.open();
+    assert!(store.engine.suffix_upgrade().is_none());
+    assert!(is_already_open(
+        &site.old_writer().err().expect("the old writer is refused")
+    ));
+    assert!(Engine::open(site.request()).is_err());
+    store.assert_fixture_rows();
+}
+
+/// The evidence coordination asked for, printed: the old engine's exact
+/// refusal, the retained file read back, and the receipts of the first
+/// open and of the reopen.
+#[test]
+fn the_evidence_of_one_upgrade() {
+    let site = Site::with_legacy_store();
+    let before = Condition::of(&site.legacy_path());
+    let store = site.open();
+    eprintln!(
+        "evidence: first open receipt: {:?}",
+        store.engine.suffix_upgrade()
+    );
+    let refusal = site.old_writer().err().expect("refused");
+    eprintln!("evidence: old engine refusal: {refusal}");
+    eprintln!("evidence: old engine refusal, debug: {refusal:?}");
+    drop(store);
+    let reopened = site.open();
+    eprintln!(
+        "evidence: reopen receipt: {:?}",
+        reopened.engine.suffix_upgrade()
+    );
+    let refusal = site.old_writer().err().expect("refused");
+    eprintln!("evidence: old engine refusal on reopen: {refusal}");
+    drop(reopened);
+    let after = Condition::of(&site.legacy_path());
+    eprintln!("evidence: retained file before: {before:?}");
+    eprintln!("evidence: retained file after:  {after:?}");
+    assert_eq!(before, after);
+}
