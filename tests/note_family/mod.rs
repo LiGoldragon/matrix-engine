@@ -17,16 +17,16 @@
 
 use std::path::{Path, PathBuf};
 
-use memory_engine::{
-    Decision, Engine, EngineOpen, FamilyName, Memorable, MemoryDefinition, MemoryVersion,
+use matrix_engine::{
+    Decision, Engine, EngineOpen, FamilyName, MatrixDefinition, MatrixVersion, Memorable,
     SchemaHash, SchemaVersion, TableDescriptor, TableName, TableRegistration, UpgradeFrom,
 };
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use tempfile::TempDir;
 
 pub const NOTES: TableName = TableName::new("notes");
-const CATALOG: ::memory::Table<&'static str, TableRegistration> =
-    ::memory::Table::new("__memory_engine_catalog");
+const CATALOG: ::matrix::Table<&'static str, TableRegistration> =
+    ::matrix::Table::new("__memory_engine_catalog");
 
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
 #[rkyv(derive(Debug))]
@@ -44,9 +44,9 @@ impl NoteV1 {
     }
 }
 
-impl MemoryDefinition for NoteV1 {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+impl MatrixDefinition for NoteV1 {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(1)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -72,9 +72,9 @@ impl Note {
     }
 }
 
-impl MemoryDefinition for Note {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+impl MatrixDefinition for Note {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -158,7 +158,7 @@ impl NoteStore {
     }
 
     pub fn path(&self) -> PathBuf {
-        self.directory.path().join("notes.memory")
+        self.directory.path().join("notes.matrix")
     }
 
     pub fn open(&self) -> Engine {
@@ -192,7 +192,7 @@ impl NoteStore {
 
 fn raw<Row>(path: &Path) -> (SchemaHash, Vec<(String, Row)>)
 where
-    Row: memory_engine::EngineStoredValue,
+    Row: matrix_engine::EngineStoredValue,
     <Row as Archive>::Archived: rkyv::Deserialize<Row, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
         + for<'validation> rkyv::bytecheck::CheckBytes<
             rkyv::rancor::Strategy<
@@ -204,9 +204,9 @@ where
             >,
         >,
 {
-    let kernel = ::memory::Memory::open_with_schema(
+    let kernel = ::matrix::Matrix::open_with_schema(
         path,
-        &::memory::Schema {
+        &::matrix::Schema {
             version: SchemaVersion::new(1),
         },
     )
@@ -218,7 +218,7 @@ where
                 .expect("notes are catalogued")
                 .identity()
                 .schema_hash();
-            let rows = ::memory::Table::<String, Row>::new(NOTES.as_str()).iter(transaction)?;
+            let rows = ::matrix::Table::<String, Row>::new(NOTES.as_str()).iter(transaction)?;
             Ok((marker, rows))
         })
         .expect("raw store reads")

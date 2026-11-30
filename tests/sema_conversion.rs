@@ -1,4 +1,4 @@
-//! A store sema-engine wrote converts into the memory format in one call,
+//! A store sema-engine wrote converts into the matrix format in one call,
 //! and the converted store opens, folds, verifies, compacts again and
 //! reads back the records it held.
 //!
@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, CommitSequence, Durability, Engine, EngineOpen, EngineRecord, Error,
     FamilyDirectory, FamilyName, IdentifiedQueryPlan, IdentifiedTableDescriptor,
     IdentifiedTableReference, LegacySemaStore, MirrorAcknowledgement, MirrorHead, QueryPlan,
@@ -30,10 +30,10 @@ const GROWN: &[u8] = include_bytes!("fixtures/sema/grown.sema");
 const STAGED: &[u8] = include_bytes!("fixtures/sema/staged.sema");
 const LOJIX: &[u8] = include_bytes!("fixtures/sema/lojix-8.1.0.sema");
 
-const VERSIONED_COMMIT_LOG: ::memory::Table<u64, VersionedCommitLogEntry> =
-    ::memory::Table::new("__memory_engine_versioned_commit_log");
-const CHECKPOINTS: ::memory::Table<u64, memory_engine::CheckpointMetadata> =
-    ::memory::Table::new("__memory_engine_checkpoints");
+const VERSIONED_COMMIT_LOG: ::matrix::Table<u64, VersionedCommitLogEntry> =
+    ::matrix::Table::new("__memory_engine_versioned_commit_log");
+const CHECKPOINTS: ::matrix::Table<u64, matrix_engine::CheckpointMetadata> =
+    ::matrix::Table::new("__memory_engine_checkpoints");
 
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
 #[rkyv(derive(Debug))]
@@ -64,7 +64,7 @@ struct Tally {
 }
 
 /// One legacy store copied out of its fixture: the copy is converted, and
-/// moved to the memory name only when the conversion succeeds.
+/// moved to the matrix name only when the conversion succeeds.
 struct LegacyCopy {
     directory: TempDir,
 }
@@ -83,10 +83,10 @@ impl LegacyCopy {
     }
 
     fn path(&self) -> PathBuf {
-        self.directory.path().join("store.memory")
+        self.directory.path().join("store.matrix")
     }
 
-    /// The fixture placed at the memory name itself, as a consumer that
+    /// The fixture placed at the matrix name itself, as a consumer that
     /// renamed its store file finds it: the engine open upgrades it there.
     fn in_place(fixture: &[u8]) -> Self {
         let copy = Self {
@@ -96,7 +96,7 @@ impl LegacyCopy {
         copy
     }
 
-    fn convert(&self) -> memory_engine::Result<memory_engine::SemaConversion> {
+    fn convert(&self) -> matrix_engine::Result<matrix_engine::SemaConversion> {
         let conversion = LegacySemaStore::new(self.legacy_path()).convert()?;
         std::fs::rename(self.legacy_path(), self.path()).expect("converted copy moves");
         Ok(conversion)
@@ -117,10 +117,10 @@ impl LegacyCopy {
         Store::open(self.policy(VersionedRecoveryTopology::Mirror))
     }
 
-    fn raw_kernel(&self) -> ::memory::Memory {
-        ::memory::Memory::open_with_schema(
+    fn raw_kernel(&self) -> ::matrix::Matrix {
+        ::matrix::Matrix::open_with_schema(
             &self.path(),
-            &::memory::Schema {
+            &::matrix::Schema {
                 version: SchemaVersion::new(1),
             },
         )
@@ -234,7 +234,7 @@ struct Directory {
 }
 
 impl FamilyDirectory for Directory {
-    fn materialize(&self, row: RowMaterializer<'_>) -> memory_engine::Result<()> {
+    fn materialize(&self, row: RowMaterializer<'_>) -> matrix_engine::Result<()> {
         match row.family().family().as_str() {
             "thought" => row.apply(self.thoughts),
             "tally" => row.apply_identified(self.tallies),
@@ -518,10 +518,10 @@ fn a_converted_store_is_not_converted_again() {
     let before = std::fs::read(copy.path()).expect("file reads");
     let refusal = LegacySemaStore::new(copy.path())
         .convert()
-        .expect_err("a memory store is not a sema store");
+        .expect_err("a matrix store is not a sema store");
     assert!(matches!(
         refusal,
-        Error::Memory(StorageKernelError::AlreadyMemoryFile { .. })
+        Error::Matrix(StorageKernelError::AlreadyMatrixFile { .. })
     ));
     assert_eq!(std::fs::read(copy.path()).expect("file reads"), before);
 }
@@ -580,7 +580,7 @@ fn the_checkpoint_digest_binds_the_kept_origin() {
         .expect("the origin is in the checkpoint");
     let mut doctored = bytes.to_vec();
     doctored[position] ^= 0x01;
-    let doctored = rkyv::from_bytes::<memory_engine::CheckpointMetadata, rancor::Error>(&doctored)
+    let doctored = rkyv::from_bytes::<matrix_engine::CheckpointMetadata, rancor::Error>(&doctored)
         .expect("doctored metadata decodes");
     kernel
         .write(|transaction| CHECKPOINTS.insert(transaction, 1, &doctored))
@@ -642,20 +642,20 @@ fn an_unversioned_file_that_is_no_sema_store_keeps_the_kernel_refusal() {
     };
     assert!(matches!(
         refusal,
-        Error::Memory(StorageKernelError::LegacyFileLacksSchema { .. })
+        Error::Matrix(StorageKernelError::LegacyFileLacksSchema { .. })
     ));
 }
 
 #[test]
 fn a_sema_store_at_another_layout_is_refused_and_stays_a_sema_store() {
-    const SEMA_META: ::memory::Table<&'static str, u64> = ::memory::Table::new("__sema_meta");
-    const SEMA_HEADERS: ::memory::Table<&'static str, u64> = ::memory::Table::new("__sema_headers");
-    const SEMA_COUNTERS: ::memory::Table<&'static str, u64> =
-        ::memory::Table::new("__sema_engine_counters");
+    const SEMA_META: ::matrix::Table<&'static str, u64> = ::matrix::Table::new("__sema_meta");
+    const SEMA_HEADERS: ::matrix::Table<&'static str, u64> = ::matrix::Table::new("__sema_headers");
+    const SEMA_COUNTERS: ::matrix::Table<&'static str, u64> =
+        ::matrix::Table::new("__sema_engine_counters");
     let copy = LegacyCopy::in_place(ENTRIES);
     // A sema store whose layout slot names 6: the kernel tables are renamed
     // back after the write, so the file stays a sema file.
-    ::memory::SemaFile::open(&copy.path())
+    ::matrix::SemaFile::open(&copy.path())
         .expect("fixture is a sema file")
         .convert(|transaction| {
             SEMA_COUNTERS.insert(transaction, "engine_storage_layout", &6)?;
@@ -676,7 +676,7 @@ fn a_sema_store_at_another_layout_is_refused_and_stays_a_sema_store() {
             expected: 7
         }
     ));
-    ::memory::SemaFile::open(&copy.path()).expect("the refused file is still a sema file");
+    ::matrix::SemaFile::open(&copy.path()).expect("the refused file is still a sema file");
 }
 
 #[test]
@@ -695,13 +695,13 @@ fn an_open_that_refuses_a_store_it_upgraded_still_names_the_upgrade() {
     assert!(matches!(
         refusal,
         Error::RefusedAfterSemaConversion { ref refusal, .. }
-            if matches!(**refusal, Error::Memory(_))
+            if matches!(**refusal, Error::Matrix(_))
     ));
     assert!(refusal.to_string().starts_with(
-        "the store was upgraded from the sema format to the memory format, then refused: "
+        "the store was upgraded from the sema format to the matrix format, then refused: "
     ));
 
-    // The file is a memory store now: the next open converts nothing.
+    // The file is a matrix store now: the next open converts nothing.
     let reopened = copy.open();
     assert_eq!(reopened.engine.sema_conversion(), None);
     reopened.assert_records();

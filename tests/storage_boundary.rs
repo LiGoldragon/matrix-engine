@@ -1,11 +1,11 @@
 //! Architectural truth witnesses for the storage boundary: the public
 //! engine API exposes no durable-write path that bypasses the commit
-//! log. The narrowed kernel handoff type, [`memory_engine::StorageReader`],
+//! log. The narrowed kernel handoff type, [`matrix_engine::StorageReader`],
 //! simply has no write affordance — the type system is the witness;
 //! these tests pin the source surface so the affordance cannot
 //! silently return.
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, Engine, EngineOpen, EngineRecord, FamilyName, RecordKey, SchemaHash, SchemaVersion,
     StorageKernelTable, TableDescriptor, TableName,
 };
@@ -38,7 +38,7 @@ impl EngineFixture {
 
     fn open_engine(&self) -> Engine {
         Engine::open(EngineOpen::new(
-            self.directory.path().join("engine.memory"),
+            self.directory.path().join("engine.matrix"),
             SchemaVersion::new(1),
         ))
         .expect("engine opens")

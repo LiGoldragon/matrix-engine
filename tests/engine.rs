@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, CommitRequest, CommitSequence, DatabaseMarker, Engine, EngineOpen, EngineRecord,
     FamilyName, FieldSelection, IdentifiedAssertion, IdentifiedMutation, IdentifiedQueryPlan,
     IdentifiedRetraction, IdentifiedTableDescriptor, KeyRange, KeyedAssertion, KeyedMutation,
@@ -8,7 +8,7 @@ use memory_engine::{
     SchemaVersion, SnapshotIdentifier, TableDescriptor, TableName,
 };
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 use tempfile::TempDir;
 
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl EngineFixture {
     }
 
     fn database_path(&self) -> PathBuf {
-        self.directory.path().join("engine.memory")
+        self.directory.path().join("engine.matrix")
     }
 
     fn open_engine(&self) -> Engine {
@@ -109,7 +109,7 @@ fn engine_executes_assert_and_match_over_registered_record_family() {
         ))
         .expect("assert succeeds");
 
-    assert_eq!(receipt.operation(), SemaOperation::Assert);
+    assert_eq!(receipt.operation(), MatrixOperation::Assert);
     assert_eq!(receipt.table().as_str(), "toy_records");
     assert_eq!(receipt.commit_sequence(), CommitSequence::new(1));
     assert_eq!(receipt.snapshot(), SnapshotIdentifier::new(1));
@@ -120,7 +120,7 @@ fn engine_executes_assert_and_match_over_registered_record_family() {
         .match_records(QueryPlan::all(records))
         .expect("match succeeds");
 
-    assert_eq!(snapshot.operation(), SemaOperation::Match);
+    assert_eq!(snapshot.operation(), MatrixOperation::Match);
     assert_eq!(snapshot.snapshot(), SnapshotIdentifier::new(1));
     assert_eq!(
         snapshot.records(),
@@ -147,7 +147,7 @@ fn engine_accepts_explicit_keys_for_imported_record_types() {
         .match_records(QueryPlan::key(records, RecordKey::new("terminal-alpha")))
         .expect("explicit-key match succeeds");
 
-    assert_eq!(asserted.operation(), SemaOperation::Assert);
+    assert_eq!(asserted.operation(), MatrixOperation::Assert);
     assert_eq!(asserted.key().to_owned_string(), "terminal-alpha");
     assert_eq!(
         matched.records(),
@@ -165,8 +165,8 @@ fn engine_accepts_explicit_keys_for_imported_record_types() {
         .retract(Retraction::new(records, RecordKey::new("terminal-alpha")))
         .expect("explicit-key retract succeeds");
 
-    assert_eq!(mutated.operation(), SemaOperation::Mutate);
-    assert_eq!(retracted.operation(), SemaOperation::Retract);
+    assert_eq!(mutated.operation(), MatrixOperation::Mutate);
+    assert_eq!(retracted.operation(), MatrixOperation::Retract);
     assert_eq!(
         engine
             .current_commit_sequence()
@@ -372,7 +372,7 @@ fn identified_record_counter_survives_reopen_and_retract_advances_sequence() {
 
     assert_eq!(second.identifier(), RecordIdentifier::new(2));
     assert_eq!(second.commit_sequence(), CommitSequence::new(2));
-    assert_eq!(retraction.operation(), SemaOperation::Retract);
+    assert_eq!(retraction.operation(), MatrixOperation::Retract);
     assert_eq!(retraction.identifier(), RecordIdentifier::new(1));
     assert_eq!(retraction.commit_sequence(), CommitSequence::new(3));
     assert_eq!(remaining.records().len(), 1);
@@ -417,7 +417,7 @@ fn engine_mutates_identified_record_without_changing_identifier() {
         ))
         .expect_err("missing identified mutate is rejected");
 
-    assert_eq!(mutation.operation(), SemaOperation::Mutate);
+    assert_eq!(mutation.operation(), MatrixOperation::Mutate);
     assert_eq!(mutation.identifier(), RecordIdentifier::new(1));
     assert_eq!(mutation.commit_sequence(), CommitSequence::new(2));
     assert_eq!(mutation.snapshot(), SnapshotIdentifier::new(2));
@@ -429,7 +429,7 @@ fn engine_mutates_identified_record_without_changing_identifier() {
     );
     assert!(matches!(
         missing_error,
-        memory_engine::Error::RecordNotFound { .. }
+        matrix_engine::Error::RecordNotFound { .. }
     ));
 }
 
@@ -451,7 +451,7 @@ fn engine_executes_mutate_and_retract_over_existing_record_family() {
         .match_records(QueryPlan::key(records, RecordKey::new("alpha")))
         .expect("match after mutate succeeds");
 
-    assert_eq!(mutation.operation(), SemaOperation::Mutate);
+    assert_eq!(mutation.operation(), MatrixOperation::Mutate);
     assert_eq!(mutation.commit_sequence(), CommitSequence::new(2));
     assert_eq!(mutation.snapshot(), SnapshotIdentifier::new(2));
     assert_eq!(updated.records(), &[ToyRecord::new("alpha", "second")]);
@@ -464,22 +464,22 @@ fn engine_executes_mutate_and_retract_over_existing_record_family() {
         .expect("match after retract succeeds");
     let log = engine.commit_log().expect("commit log reads");
 
-    assert_eq!(retraction.operation(), SemaOperation::Retract);
+    assert_eq!(retraction.operation(), MatrixOperation::Retract);
     assert_eq!(retraction.commit_sequence(), CommitSequence::new(3));
     assert_eq!(retraction.snapshot(), SnapshotIdentifier::new(3));
     assert!(removed.records().is_empty());
     assert_eq!(log.len(), 3);
     assert_eq!(
         log[0].operations().head().operation(),
-        SemaOperation::Assert
+        MatrixOperation::Assert
     );
     assert_eq!(
         log[1].operations().head().operation(),
-        SemaOperation::Mutate
+        MatrixOperation::Mutate
     );
     assert_eq!(
         log[2].operations().head().operation(),
-        SemaOperation::Retract
+        MatrixOperation::Retract
     );
 }
 
@@ -500,7 +500,7 @@ fn validate_dry_run_returns_validate_receipt_without_commit_log_write() {
         .expect("validate succeeds");
     let log_after = engine.commit_log().expect("commit log reads again");
 
-    assert_eq!(receipt.operation(), SemaOperation::Validate);
+    assert_eq!(receipt.operation(), MatrixOperation::Validate);
     assert_eq!(receipt.table().as_str(), "toy_records");
     assert_eq!(receipt.snapshot(), SnapshotIdentifier::new(1));
     assert_eq!(
@@ -528,7 +528,7 @@ fn validate_uses_same_typed_plan_errors_as_match() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::UnsupportedReadPlan {
+        matrix_engine::Error::UnsupportedReadPlan {
             operator: ReadOperator::Project
         }
     ));
@@ -580,9 +580,9 @@ fn commit_lands_write_bundle_under_one_snapshot() {
     assert_eq!(multi.snapshot(), SnapshotIdentifier::new(3));
     assert_eq!(multi.operation_count(), 3);
     let operations = multi.operations();
-    assert_eq!(operations.head().operation(), SemaOperation::Assert);
-    assert_eq!(operations.tail()[0].operation(), SemaOperation::Mutate);
-    assert_eq!(operations.tail()[1].operation(), SemaOperation::Retract);
+    assert_eq!(operations.head().operation(), MatrixOperation::Assert);
+    assert_eq!(operations.tail()[0].operation(), MatrixOperation::Mutate);
+    assert_eq!(operations.tail()[1].operation(), MatrixOperation::Retract);
 }
 
 #[test]
@@ -604,7 +604,7 @@ fn commit_missing_record_rolls_back_entire_bundle() {
         .match_records(QueryPlan::all(records))
         .expect("match succeeds after failed commit");
 
-    assert!(matches!(error, memory_engine::Error::RecordNotFound { .. }));
+    assert!(matches!(error, matrix_engine::Error::RecordNotFound { .. }));
     assert!(snapshot.records().is_empty());
     assert!(engine.commit_log().expect("commit log reads").is_empty());
     assert_eq!(
@@ -625,7 +625,7 @@ fn commit_empty_batch_returns_typed_error() {
         .commit(CommitRequest::<ToyRecord>::new(records))
         .expect_err("empty commit request is rejected");
 
-    assert!(matches!(error, memory_engine::Error::EmptyCommit { .. }));
+    assert!(matches!(error, matrix_engine::Error::EmptyCommit { .. }));
 }
 
 #[test]
@@ -653,13 +653,13 @@ fn commit_duplicate_keys_return_typed_error_before_writing() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::DuplicateWriteKey { .. }
+        matrix_engine::Error::DuplicateWriteKey { .. }
     ));
     assert_eq!(snapshot.records(), &[ToyRecord::new("alpha", "first")]);
     assert_eq!(log.len(), 1);
     assert_eq!(
         log[0].operations().head().operation(),
-        SemaOperation::Assert
+        MatrixOperation::Assert
     );
     assert_eq!(
         engine.latest_snapshot().unwrap(),
@@ -684,11 +684,11 @@ fn mutate_and_retract_missing_records_return_typed_errors() {
 
     assert!(matches!(
         mutation_error,
-        memory_engine::Error::RecordNotFound { .. }
+        matrix_engine::Error::RecordNotFound { .. }
     ));
     assert!(matches!(
         retraction_error,
-        memory_engine::Error::RecordNotFound { .. }
+        matrix_engine::Error::RecordNotFound { .. }
     ));
     assert!(engine.commit_log().expect("commit log reads").is_empty());
 }
@@ -717,13 +717,13 @@ fn assert_against_existing_key_returns_typed_duplicate_assert_error() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::DuplicateAssertKey { .. }
+        matrix_engine::Error::DuplicateAssertKey { .. }
     ));
     assert_eq!(snapshot.records(), &[ToyRecord::new("alpha", "first")]);
     assert_eq!(log.len(), 1);
     assert_eq!(
         log[0].operations().head().operation(),
-        SemaOperation::Assert
+        MatrixOperation::Assert
     );
     assert_eq!(
         engine.latest_snapshot().unwrap(),
@@ -756,7 +756,7 @@ fn commit_assert_against_existing_key_rolls_back_entire_bundle() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::DuplicateAssertKey { .. }
+        matrix_engine::Error::DuplicateAssertKey { .. }
     ));
     assert_eq!(snapshot.records(), &[ToyRecord::new("alpha", "first")]);
     assert_eq!(log.len(), 1);
@@ -783,7 +783,7 @@ fn unsupported_read_plan_operator_returns_typed_error() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::UnsupportedReadPlan {
+        matrix_engine::Error::UnsupportedReadPlan {
             operator: ReadOperator::Project
         }
     ));
@@ -793,13 +793,13 @@ fn unsupported_read_plan_operator_returns_typed_error() {
 fn engine_rejects_unregistered_record_family() {
     let fixture = EngineFixture::new();
     let engine = fixture.open_engine();
-    let records = memory_engine::TableReference::new(TableName::new("unregistered"));
+    let records = matrix_engine::TableReference::new(TableName::new("unregistered"));
     let error = engine
         .assert(Assertion::new(records, ToyRecord::new("missing", "family")))
         .expect_err("unregistered table is rejected");
 
     assert!(matches!(
         error,
-        memory_engine::Error::TableNotRegistered { .. }
+        matrix_engine::Error::TableNotRegistered { .. }
     ));
 }

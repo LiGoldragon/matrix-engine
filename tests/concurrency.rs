@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, CommitSequence, Engine, EngineOpen, EngineRecord, FamilyDirectory, FamilyName,
     RebuildReceipt, RecordKey, RowMaterializer, SchemaHash, SchemaVersion, TableDescriptor,
     TableName, TableReference, VersionedStoreName, VersioningPolicy,
@@ -59,10 +59,10 @@ impl Notes {
 }
 
 impl FamilyDirectory for Notes {
-    fn materialize(&self, row: RowMaterializer<'_>) -> memory_engine::Result<()> {
+    fn materialize(&self, row: RowMaterializer<'_>) -> matrix_engine::Result<()> {
         match row.family().family().as_str() {
             "note" => row.apply(self.notes),
-            other => Err(memory_engine::Error::FamilyUnknown {
+            other => Err(matrix_engine::Error::FamilyUnknown {
                 family: other.to_owned(),
             }),
         }
@@ -81,7 +81,7 @@ impl Fixture {
     }
 
     fn database_path(&self, name: &str) -> PathBuf {
-        self.directory.path().join(format!("{name}.memory"))
+        self.directory.path().join(format!("{name}.matrix"))
     }
 
     fn open_versioned(&self, name: &str) -> Engine {

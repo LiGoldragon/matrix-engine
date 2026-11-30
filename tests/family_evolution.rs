@@ -8,15 +8,15 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
 
-use memory_engine::{
-    Assertion, Decision, Engine, EngineOpen, EngineRecord, Error, FamilyName, MemoryDefinition,
-    MemoryUpgrades, MemoryVersion, QueryPlan, RecordKey, SchemaHash, SchemaVersion, StoragePhase,
+use matrix_engine::{
+    Assertion, Decision, Engine, EngineOpen, EngineRecord, Error, FamilyName, MatrixDefinition,
+    MatrixUpgrades, MatrixVersion, QueryPlan, RecordKey, SchemaHash, SchemaVersion, StoragePhase,
     TableDescriptor, TableName, TableReference, UpgradeFrom, UpgradeOutcome,
     VersionedHistoryAcknowledgement, VersionedHistoryRetention, VersionedPayload,
     VersionedStoreName, VersioningPolicy,
 };
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 use tempfile::TempDir;
 
 const THOUGHTS: TableName = TableName::new("thoughts");
@@ -38,9 +38,9 @@ impl ThoughtV1 {
     }
 }
 
-impl MemoryDefinition for ThoughtV1 {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+impl MatrixDefinition for ThoughtV1 {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(1)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -79,9 +79,9 @@ impl EngineRecord for Thought {
     }
 }
 
-impl MemoryDefinition for Thought {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+impl MatrixDefinition for Thought {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -120,9 +120,9 @@ struct ThoughtV3 {
     mood: String,
 }
 
-impl MemoryDefinition for ThoughtV3 {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+impl MatrixDefinition for ThoughtV3 {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -171,9 +171,9 @@ impl EngineRecord for CountedThought {
     }
 }
 
-impl MemoryDefinition for CountedThought {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+impl MatrixDefinition for CountedThought {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(1)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -193,7 +193,7 @@ impl Fixture {
     }
 
     fn database_path(&self, name: &str) -> PathBuf {
-        self.directory.path().join(format!("{name}.memory"))
+        self.directory.path().join(format!("{name}.matrix"))
     }
 
     fn open_plain(&self, name: &str) -> Engine {
@@ -498,10 +498,10 @@ fn versioned_evolution_logs_retraction_and_assertion_as_row_history() {
 
     let operations: Vec<_> = evolution_entry.operations().iter().collect();
     assert_eq!(operations.len(), 2);
-    assert_eq!(operations[0].operation(), SemaOperation::Retract);
+    assert_eq!(operations[0].operation(), MatrixOperation::Retract);
     assert_eq!(operations[0].family().schema_hash(), fixture.hash_v1());
     assert_eq!(*operations[0].payload(), VersionedPayload::tombstone());
-    assert_eq!(operations[1].operation(), SemaOperation::Assert);
+    assert_eq!(operations[1].operation(), MatrixOperation::Assert);
     assert_eq!(operations[1].family().schema_hash(), fixture.hash_v2());
     assert_ne!(*operations[1].payload(), VersionedPayload::tombstone());
 

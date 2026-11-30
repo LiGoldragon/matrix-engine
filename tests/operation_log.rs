@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, CommitRequest, CommitSequence, Engine, EngineOpen, EngineRecord, FamilyName,
     IdentifiedAssertion, IdentifiedTableDescriptor, QueryPlan, RecordKey, RecordKeyKind,
     Retraction, SchemaHash, SchemaVersion, SnapshotIdentifier, TableDescriptor, TableName,
     VersionedPayload, VersionedStoreName, VersioningPolicy,
 };
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize, rancor};
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 use tempfile::TempDir;
 
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
@@ -44,7 +44,7 @@ impl LogFixture {
     }
 
     fn database_path(&self) -> PathBuf {
-        self.directory.path().join("engine.memory")
+        self.directory.path().join("engine.matrix")
     }
 
     fn open_engine(&self) -> Engine {
@@ -152,7 +152,7 @@ fn assert_writes_commit_log_entry_with_committed_snapshot() {
     assert_eq!(log[0].commit_sequence(), CommitSequence::new(1));
     assert_eq!(log[0].snapshot(), SnapshotIdentifier::new(1));
     let head = log[0].operations().head();
-    assert_eq!(head.operation(), SemaOperation::Assert);
+    assert_eq!(head.operation(), MatrixOperation::Assert);
     assert_eq!(head.table_name(), "logged_records");
     assert_eq!(
         head.key().map(RecordKey::to_owned_string).as_deref(),
@@ -196,13 +196,13 @@ fn commit_log_and_snapshot_cursor_survive_reopen() {
     assert_eq!(log[0].snapshot(), SnapshotIdentifier::new(1));
     assert_eq!(
         log[0].operations().head().operation(),
-        SemaOperation::Assert
+        MatrixOperation::Assert
     );
     assert_eq!(log[1].commit_sequence(), CommitSequence::new(2));
     assert_eq!(log[1].snapshot(), SnapshotIdentifier::new(2));
     assert_eq!(
         log[1].operations().head().operation(),
-        SemaOperation::Assert
+        MatrixOperation::Assert
     );
     assert_eq!(
         reopened.latest_snapshot().unwrap(),
@@ -267,7 +267,7 @@ fn versioned_commit_log_carries_payloads_and_digest_chain() {
     assert_ne!(log[0].entry_digest(), log[1].entry_digest());
 
     let first_operation = log[0].operations().head();
-    assert_eq!(first_operation.operation(), SemaOperation::Assert);
+    assert_eq!(first_operation.operation(), MatrixOperation::Assert);
     assert_eq!(first_operation.table_name(), "logged_records");
     assert_eq!(
         first_operation
@@ -282,7 +282,7 @@ fn versioned_commit_log_carries_payloads_and_digest_chain() {
     );
 
     let second_operation = log[1].operations().head();
-    assert_eq!(second_operation.operation(), SemaOperation::Retract);
+    assert_eq!(second_operation.operation(), MatrixOperation::Retract);
     assert_eq!(
         second_operation
             .key()
@@ -429,7 +429,7 @@ fn rejected_commit_does_not_advance_commit_sequence() {
         .commit(CommitRequest::new(records).mutate(LoggedRecord::new("missing", "body")))
         .expect_err("missing mutate is rejected");
 
-    assert!(matches!(error, memory_engine::Error::RecordNotFound { .. }));
+    assert!(matches!(error, matrix_engine::Error::RecordNotFound { .. }));
     assert_eq!(
         engine.current_commit_sequence().unwrap(),
         CommitSequence::genesis()

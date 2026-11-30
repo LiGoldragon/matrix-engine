@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ::memory::{Schema, SchemaVersion};
+use ::matrix::{Schema, SchemaVersion};
 
 use crate::{
     FamilyIdentity, IdentifiedTableDescriptor, SchemaHash, TableDescriptor, TableName,
@@ -81,6 +81,12 @@ pub enum OpenFault {
     /// The layout stamp is written; the versioning policy and declared
     /// families are not yet.
     AfterLayoutStamped,
+    /// The `.memory` file is copied, made durable and fenced, but not yet
+    /// renamed onto the `.matrix` path: only the temporary copy exists.
+    AfterUpgradeCopied,
+    /// The copy is renamed onto the `.matrix` path and the directory is
+    /// synced, but the store is not yet opened.
+    AfterUpgradeRenamed,
 }
 
 /// How a declared family's rows are keyed.
@@ -95,7 +101,7 @@ pub enum FamilyKeying {
 /// One record family as an open declares it: the identity it registers
 /// under, how its rows are keyed, and the schema hashes of the predecessor
 /// definitions it upgrades from (a stored predecessor is left for
-/// `MemoryUpgrades::upgrade_table` to upgrade).
+/// `MatrixUpgrades::upgrade_table` to upgrade).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FamilyDeclaration {
     table: TableName,

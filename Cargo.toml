@@ -1,26 +1,31 @@
 [package]
-name         = "memory-engine"
+name         = "matrix-engine"
 version      = "0.20.0"
 edition      = "2024"
 rust-version = "1.89"
 license      = "MIT OR Apache-2.0"
-repository   = "https://github.com/LiGoldragon/memory-engine"
-description  = "Typed database operation engine over memory and signal-sema"
+repository   = "https://github.com/LiGoldragon/matrix-engine"
+description  = "Typed database operation engine over matrix and signal-matrix"
 publish      = false
 
 [lib]
-name = "memory_engine"
+name = "matrix_engine"
 path = "src/lib.rs"
 
 [dependencies]
 blake3 = "1"
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
-memory = { git = "https://github.com/LiGoldragon/memory.git", rev = "e78519c2fc8f213246328bf28f9e38f9a216f76e" }
-signal-sema = { git = "https://github.com/LiGoldragon/signal-sema.git", rev = "4f3a24e6677ab9d200672851016c4c760c1e36e8", default-features = false }
+matrix = { git = "https://github.com/LiGoldragon/matrix.git", rev = "403422674d4dfe6e1f5a20a5b1f327dd3ea53535" }
+signal-matrix = { git = "https://github.com/LiGoldragon/signal-matrix.git", rev = "70093dda1bba78aea3c0dc09e1096290beac66ce", default-features = false }
 thiserror = "2"
 
 [dev-dependencies]
 tempfile = "3"
+legacy-memory-engine = { package = "memory-engine", git = "https://github.com/LiGoldragon/memory-engine.git", rev = "32610884907461dc58c6c143f6f9fec0f13695fc" }
+
+[[example]]
+name = "write_memory_fixtures"
+path = "tests/fixtures/memory/write_legacy_fixtures.rs"
 
 [lints.rust]
 unsafe_code = "forbid"

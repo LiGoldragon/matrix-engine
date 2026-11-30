@@ -1,4 +1,4 @@
-//! Memorable: the memory kind's two capabilities over a stored record type.
+//! Memorable: the matrix kind's two capabilities over a stored record type.
 //!
 //! A record type that is [`Memorable`] owns its typed change: the engine
 //! hands it the stored record (or none) and the requested change, and the
@@ -10,10 +10,10 @@
 //!
 //! A record type that names a pinned predecessor definition implements
 //! [`UpgradeFrom`] for it: the authored, fallible conversion that is the
-//! very edit the type needs to reach its new memory format. The manifest
+//! very edit the type needs to reach its new matrix format. The manifest
 //! edge — the declared version naming its predecessor — is mapped to the
 //! old and new per-family schema hashes the engine stores, through
-//! [`MemoryDefinition`] on both definitions.
+//! [`MatrixDefinition`] on both definitions.
 
 mod change;
 mod upgrade;
@@ -27,15 +27,15 @@ use crate::{
     TableReference,
 };
 
-pub use change::MemoryChanges;
-pub use upgrade::{MemoryUpgrades, UpgradeFault};
+pub use change::MatrixChanges;
+pub use upgrade::{MatrixUpgrades, UpgradeFault};
 
 /// The authored version a manifest declares for one record definition.
 /// A version is not a physical layout: the schema hash is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct MemoryVersion(u64);
+pub struct MatrixVersion(u64);
 
-impl MemoryVersion {
+impl MatrixVersion {
     pub const fn new(value: u64) -> Self {
         Self(value)
     }
@@ -45,7 +45,7 @@ impl MemoryVersion {
     }
 }
 
-impl fmt::Display for MemoryVersion {
+impl fmt::Display for MatrixVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "v{}", self.0)
     }
@@ -53,32 +53,32 @@ impl fmt::Display for MemoryVersion {
 
 /// One record definition as its manifest declares it: the authored
 /// version and the per-family schema hash its stored rows carry.
-pub trait MemoryDefinition {
-    fn memory_version() -> MemoryVersion;
+pub trait MatrixDefinition {
+    fn matrix_version() -> MatrixVersion;
 
     fn schema_hash() -> SchemaHash;
 
     fn declared_version() -> DeclaredVersion {
-        DeclaredVersion::new(Self::memory_version(), Self::schema_hash())
+        DeclaredVersion::new(Self::matrix_version(), Self::schema_hash())
     }
 }
 
 /// A declared version paired with the physical schema hash it maps to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeclaredVersion {
-    version: MemoryVersion,
+    version: MatrixVersion,
     schema_hash: SchemaHash,
 }
 
 impl DeclaredVersion {
-    pub const fn new(version: MemoryVersion, schema_hash: SchemaHash) -> Self {
+    pub const fn new(version: MatrixVersion, schema_hash: SchemaHash) -> Self {
         Self {
             version,
             schema_hash,
         }
     }
 
-    pub fn version(&self) -> MemoryVersion {
+    pub fn version(&self) -> MatrixVersion {
         self.version
     }
 
@@ -99,8 +99,8 @@ pub struct ManifestEdge {
 impl ManifestEdge {
     pub fn declared<Predecessor, Current>() -> Self
     where
-        Predecessor: MemoryDefinition,
-        Current: MemoryDefinition,
+        Predecessor: MatrixDefinition,
+        Current: MatrixDefinition,
     {
         Self {
             predecessor: Predecessor::declared_version(),
@@ -143,9 +143,9 @@ pub trait Memorable: Sized {
 }
 
 /// The authored, fallible conversion from a pinned predecessor definition.
-pub trait UpgradeFrom<Predecessor>: MemoryDefinition + Sized
+pub trait UpgradeFrom<Predecessor>: MatrixDefinition + Sized
 where
-    Predecessor: MemoryDefinition,
+    Predecessor: MatrixDefinition,
 {
     /// The record's own reason for refusing to upgrade a predecessor row.
     type Refusal;
@@ -188,14 +188,14 @@ impl ChangeIdentifier {
 }
 
 /// One typed change addressed to one record.
-pub struct MemoryChange<RecordValue: Memorable> {
+pub struct MatrixChange<RecordValue: Memorable> {
     table: TableReference<RecordValue>,
     key: RecordKey,
     identifier: ChangeIdentifier,
     change: RecordValue::Change,
 }
 
-impl<RecordValue: Memorable> MemoryChange<RecordValue> {
+impl<RecordValue: Memorable> MatrixChange<RecordValue> {
     pub fn new(
         table: TableReference<RecordValue>,
         key: RecordKey,

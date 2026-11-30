@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use crate::{QueryFilter, QueryPlan, QuerySnapshot, RecordKey, SnapshotIdentifier, TableName};
 
@@ -217,11 +217,11 @@ pub enum DeltaKind {
 }
 
 impl DeltaKind {
-    pub fn operation(&self) -> SemaOperation {
+    pub fn operation(&self) -> MatrixOperation {
         match self {
-            Self::Assert => SemaOperation::Assert,
-            Self::Mutate => SemaOperation::Mutate,
-            Self::Retract => SemaOperation::Retract,
+            Self::Assert => MatrixOperation::Assert,
+            Self::Mutate => MatrixOperation::Mutate,
+            Self::Retract => MatrixOperation::Retract,
         }
     }
 }

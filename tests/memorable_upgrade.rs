@@ -7,8 +7,8 @@
 
 mod note_family;
 
-use memory_engine::{
-    Engine, Error, MemoryDefinition, MemoryUpgrades, MemoryVersion, QueryPlan, RecordKey,
+use matrix_engine::{
+    Engine, Error, MatrixDefinition, MatrixUpgrades, MatrixVersion, QueryPlan, RecordKey,
     StoragePhase, UpgradeFault, UpgradeOutcome,
 };
 use note_family::{Note, NoteStore, NoteUpgradeRefusal, NoteV1};
@@ -20,7 +20,7 @@ fn seed(store: &NoteStore, rows: &[NoteV1]) {
         .expect("v1 notes register");
     for row in rows {
         engine
-            .assert_keyed(memory_engine::KeyedAssertion::new(
+            .assert_keyed(matrix_engine::KeyedAssertion::new(
                 notes,
                 RecordKey::new(row.id.clone()),
                 row.clone(),
@@ -29,7 +29,7 @@ fn seed(store: &NoteStore, rows: &[NoteV1]) {
     }
 }
 
-fn sorted(engine: &Engine, notes: memory_engine::TableReference<Note>) -> Vec<Note> {
+fn sorted(engine: &Engine, notes: matrix_engine::TableReference<Note>) -> Vec<Note> {
     let mut rows = engine
         .match_records(QueryPlan::all(notes))
         .expect("v2 notes read")
@@ -58,9 +58,9 @@ fn a_ready_upgrade_splits_text_and_lands_rows_with_the_format_marker() {
     assert_eq!(receipt.rows(), 2);
     assert_eq!(
         receipt.edge().predecessor().version(),
-        MemoryVersion::new(1)
+        MatrixVersion::new(1)
     );
-    assert_eq!(receipt.edge().current().version(), MemoryVersion::new(2));
+    assert_eq!(receipt.edge().current().version(), MatrixVersion::new(2));
     assert_eq!(
         receipt.edge().predecessor().schema_hash(),
         NoteV1::schema_hash()

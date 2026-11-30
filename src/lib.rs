@@ -1,12 +1,12 @@
-//! Full typed database engine over the `memory` storage kernel.
+//! Full typed database engine over the `matrix` storage kernel.
 //!
-//! `Engine` composes `::memory::Memory` and executes Memory database operations
+//! `Engine` composes `::matrix::Matrix` and executes Matrix database operations
 //! over registered typed record families. Components own daemons,
 //! actors, sockets, authorization, and domain validation; this crate is
 //! only the reusable engine library.
 //!
 //! The versioned commit log is the authoritative source of truth for
-//! component Memory state; the table store is a rebuildable materialized
+//! component Matrix state; the table store is a rebuildable materialized
 //! view folded from it. Every durable write goes through the engine's
 //! logged choke points — the storage kernel hands out read access only.
 
@@ -20,7 +20,7 @@ pub mod error;
 pub mod fold;
 pub mod import;
 pub mod log;
-pub mod memory;
+pub mod matrix;
 pub mod mutation;
 pub mod non_empty;
 pub mod open;
@@ -32,16 +32,17 @@ pub mod sequence;
 pub mod snapshot;
 pub mod staging;
 pub mod subscribe;
+pub mod suffix_upgrade;
 pub mod table;
 pub mod versioning;
 
-pub use crate::memory::{
+pub use crate::matrix::{
     ChangeEffect, ChangeIdentifier, ChangeOutcome, ChangeReceipt, Decision, DeclaredVersion,
-    ManifestEdge, Memorable, MemoryChange, MemoryChanges, MemoryDefinition, MemoryUpgrades,
-    MemoryVersion, StorageFailure, StoragePhase, UpgradeFault, UpgradeFrom, UpgradeOutcome,
+    ManifestEdge, MatrixChange, MatrixChanges, MatrixDefinition, MatrixUpgrades, MatrixVersion,
+    Memorable, StorageFailure, StoragePhase, UpgradeFault, UpgradeFrom, UpgradeOutcome,
     UpgradeReceipt, UpgradeRefusal,
 };
-pub use ::memory::{
+pub use ::matrix::{
     Error as StorageKernelError, ReadTransaction as StorageReadTransaction,
     Result as StorageKernelResult, SchemaVersion, Table as StorageKernelTable,
 };
@@ -88,6 +89,7 @@ pub use subscribe::{
     SubscriptionHandle, SubscriptionIdentifier, SubscriptionReceipt, SubscriptionRegistration,
     SubscriptionSink,
 };
+pub use suffix_upgrade::{LegacyStore, SuffixUpgrade, SuffixUpgradeStep};
 pub use table::{
     IdentifiedRecord, IdentifiedTableDescriptor, IdentifiedTableReference, TableDescriptor,
     TableName, TableReference, TableSpecification,

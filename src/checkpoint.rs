@@ -300,7 +300,7 @@ impl CheckpointSegment {
     }
 
     pub fn digest(&self) -> SegmentDigest {
-        self.digest_in(DigestNamespace::Memory)
+        self.digest_in(DigestNamespace::Matrix)
     }
 
     pub(crate) fn digest_in(&self, namespace: DigestNamespace) -> SegmentDigest {
@@ -385,7 +385,7 @@ impl CheckpointMetadata {
             segments,
             checkpoint_digest: CheckpointDigest::new([0; 32]),
         };
-        metadata.checkpoint_digest = metadata.computed_digest(DigestNamespace::Memory);
+        metadata.checkpoint_digest = metadata.computed_digest(DigestNamespace::Matrix);
         metadata
     }
 
@@ -504,7 +504,7 @@ impl Checkpoint {
     /// metadata, each segment against its reference, and the view
     /// digest against the folded segment rows.
     pub fn verify(&self) -> Result<()> {
-        self.verify_in(DigestNamespace::Memory)
+        self.verify_in(DigestNamespace::Matrix)
     }
 
     /// [`Self::verify`] under the labels of `namespace`.

@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, Engine, EngineOpen, EngineRecord, FamilyName, Mutation, QueryPlan, RecordKey,
     Retraction, SchemaHash, SchemaVersion, TableDescriptor, TableName, VersionedReplay,
     VersionedStoreName, VersioningPolicy,
@@ -70,7 +70,7 @@ impl Fixture {
     }
 
     fn database_path(&self, name: &str) -> PathBuf {
-        self.directory.path().join(format!("{name}.memory"))
+        self.directory.path().join(format!("{name}.matrix"))
     }
 
     fn open_versioned(&self, name: &str) -> Engine {
@@ -235,14 +235,14 @@ fn versioned_replay_rejects_an_unknown_family() {
 
     let target = fixture.open_versioned("unknown-family-target");
     let activity_coordinate =
-        memory_engine::TableReference::<Activity>::new(TableName::new("activities"));
+        matrix_engine::TableReference::<Activity>::new(TableName::new("activities"));
     let error = target
         .replay_versioned(VersionedReplay::new(activity_coordinate, entries))
         .expect_err("unknown family is rejected");
 
     assert!(matches!(
         error,
-        memory_engine::Error::TableNotRegistered { .. }
+        matrix_engine::Error::TableNotRegistered { .. }
     ));
 }
 
@@ -294,7 +294,7 @@ fn reopened_engine_rejects_conflicting_family_identity_for_registered_table() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::FamilyIdentityMismatch { .. }
+        matrix_engine::Error::FamilyIdentityMismatch { .. }
     ));
 }
 
@@ -312,7 +312,7 @@ fn family_version_binds_to_one_table_at_a_time() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::FamilyAlreadyBound { .. }
+        matrix_engine::Error::FamilyAlreadyBound { .. }
     ));
 }
 
@@ -324,12 +324,12 @@ fn pre_family_identity_store_hard_fails_with_typed_layout_error() {
     // Simulate a layout-1 store: engine counters exist, but the
     // layout slot (introduced with typed family identity) does not.
     {
-        const COUNTERS: ::memory::Table<&'static str, u64> =
-            ::memory::Table::new("__memory_engine_counters");
-        let schema = ::memory::Schema {
+        const COUNTERS: ::matrix::Table<&'static str, u64> =
+            ::matrix::Table::new("__memory_engine_counters");
+        let schema = ::matrix::Schema {
             version: SchemaVersion::new(1),
         };
-        let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel opens");
+        let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel opens");
         storage
             .write(|transaction| COUNTERS.insert(transaction, "latest_commit_sequence", &7))
             .expect("legacy counter writes");
@@ -341,7 +341,7 @@ fn pre_family_identity_store_hard_fails_with_typed_layout_error() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::StorageLayoutMismatch {
+        matrix_engine::Error::StorageLayoutMismatch {
             stored: 1,
             expected: 7
         }
@@ -358,12 +358,12 @@ fn pre_outbox_layout_store_hard_fails_with_typed_layout_error() {
     // write transaction. Opening it under a newer layout would let a
     // mirror silently ship an incomplete history, so it hard-fails typed.
     {
-        const COUNTERS: ::memory::Table<&'static str, u64> =
-            ::memory::Table::new("__memory_engine_counters");
-        let schema = ::memory::Schema {
+        const COUNTERS: ::matrix::Table<&'static str, u64> =
+            ::matrix::Table::new("__memory_engine_counters");
+        let schema = ::matrix::Schema {
             version: SchemaVersion::new(1),
         };
-        let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel opens");
+        let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel opens");
         storage
             .write(|transaction| COUNTERS.insert(transaction, "engine_storage_layout", &2))
             .expect("layout-2 slot writes");
@@ -375,7 +375,7 @@ fn pre_outbox_layout_store_hard_fails_with_typed_layout_error() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::StorageLayoutMismatch {
+        matrix_engine::Error::StorageLayoutMismatch {
             stored: 2,
             expected: 7
         }
@@ -391,12 +391,12 @@ fn string_record_key_layout_store_hard_fails_with_typed_layout_error() {
     // persisted RecordKey values still used the old string-only archived
     // shape. Layout 4 makes key kind part of the durable log/view identity.
     {
-        const COUNTERS: ::memory::Table<&'static str, u64> =
-            ::memory::Table::new("__memory_engine_counters");
-        let schema = ::memory::Schema {
+        const COUNTERS: ::matrix::Table<&'static str, u64> =
+            ::matrix::Table::new("__memory_engine_counters");
+        let schema = ::matrix::Schema {
             version: SchemaVersion::new(1),
         };
-        let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel opens");
+        let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel opens");
         storage
             .write(|transaction| COUNTERS.insert(transaction, "engine_storage_layout", &3))
             .expect("layout-3 slot writes");
@@ -408,7 +408,7 @@ fn string_record_key_layout_store_hard_fails_with_typed_layout_error() {
 
     assert!(matches!(
         error,
-        memory_engine::Error::StorageLayoutMismatch {
+        matrix_engine::Error::StorageLayoutMismatch {
             stored: 3,
             expected: 7
         }
@@ -430,12 +430,12 @@ fn layout_four_store_without_versioned_log_hard_fails_with_typed_layout_error() 
     // place instead; see tests/layout_rebuild.rs.) State loss is
     // unacceptable (Spirit 29pb).
     {
-        const COUNTERS: ::memory::Table<&'static str, u64> =
-            ::memory::Table::new("__memory_engine_counters");
-        let schema = ::memory::Schema {
+        const COUNTERS: ::matrix::Table<&'static str, u64> =
+            ::matrix::Table::new("__memory_engine_counters");
+        let schema = ::matrix::Schema {
             version: SchemaVersion::new(1),
         };
-        let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel opens");
+        let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel opens");
         storage
             .write(|transaction| COUNTERS.insert(transaction, "engine_storage_layout", &4))
             .expect("layout-4 slot writes");
@@ -447,7 +447,7 @@ fn layout_four_store_without_versioned_log_hard_fails_with_typed_layout_error() 
 
     assert!(matches!(
         error,
-        memory_engine::Error::StorageLayoutMismatch {
+        matrix_engine::Error::StorageLayoutMismatch {
             stored: 4,
             expected: 7
         }
@@ -458,15 +458,15 @@ fn layout_four_store_without_versioned_log_hard_fails_with_typed_layout_error() 
 fn rejected_open_does_not_stamp_the_store_it_rejects() {
     let fixture = Fixture::new();
     let path = fixture.database_path("rejected-open");
-    const COUNTERS: ::memory::Table<&'static str, u64> =
-        ::memory::Table::new("__memory_engine_counters");
-    let schema = ::memory::Schema {
+    const COUNTERS: ::matrix::Table<&'static str, u64> =
+        ::matrix::Table::new("__memory_engine_counters");
+    let schema = ::matrix::Schema {
         version: SchemaVersion::new(1),
     };
 
     // A layout-1 store: engine history without a layout slot.
     {
-        let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel opens");
+        let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel opens");
         storage
             .write(|transaction| COUNTERS.insert(transaction, "latest_commit_sequence", &7))
             .expect("legacy counter writes");
@@ -478,7 +478,7 @@ fn rejected_open_does_not_stamp_the_store_it_rejects() {
 
     // The rejecting open must not have stamped a layout slot into the
     // store it rejected.
-    let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel reopens");
+    let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel reopens");
     let stamped = storage
         .read(|transaction| COUNTERS.get(transaction, "engine_storage_layout"))
         .expect("layout slot reads");

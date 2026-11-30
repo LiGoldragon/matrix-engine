@@ -1,4 +1,4 @@
-//! Converting a store sema-engine wrote into the memory format.
+//! Converting a store sema-engine wrote into the matrix format.
 //!
 //! sema-engine 0.15 (storage layout 7, over the `sema` kernel) stored the
 //! same rows this engine stores. Two things differ: every engine table is
@@ -10,8 +10,8 @@
 //! engine mixes in `memory-engine-…`. The conversion is the edit those differences
 //! need, done in one write transaction:
 //!
-//! - every table takes its memory name;
-//! - every versioned entry gets the memory form of its store schema hash
+//! - every table takes its matrix name;
+//! - every versioned entry gets the matrix form of its store schema hash
 //!   and digest, and names its predecessor's new digest;
 //! - every checkpoint gets new segment digests, view digest, schema hash,
 //!   covered entry digest and checkpoint digest, and names its
@@ -31,7 +31,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use ::memory::{ReadTransaction, Schema, SemaFile, Table, WriteTransaction};
+use ::matrix::{ReadTransaction, Schema, SemaFile, Table, WriteTransaction};
 
 use crate::checkpoint::{CheckpointMetadata, CheckpointSegment, SegmentReference};
 use crate::compaction::CompactionIntent;
@@ -65,7 +65,7 @@ const SEMA_IDENTIFIED_COUNTERS: &str = "__sema_engine_identified_counters";
 const SEMA_VERSIONING_POLICY: &str = "__sema_engine_versioning_policy";
 
 /// A store file sema-engine wrote, to be converted in place into the
-/// memory format. The caller converts a copy and puts it in place only
+/// matrix format. The caller converts a copy and puts it in place only
 /// when [`Self::convert`] succeeds.
 pub struct LegacySemaStore {
     path: PathBuf,
@@ -98,7 +98,7 @@ impl LegacySemaStore {
 /// The kernel storage an engine open stands on, and the conversion the open
 /// made first when the file at its path was a store sema-engine wrote.
 pub(crate) struct OpenedStorage {
-    pub(crate) storage: ::memory::Memory,
+    pub(crate) storage: ::matrix::Matrix,
     pub(crate) conversion: Option<SemaConversion>,
 }
 
@@ -113,22 +113,22 @@ impl OpenedStorage {
     /// kernel's refusal, and a sema store that fails its own verification is
     /// refused untouched.
     pub(crate) fn open(path: &Path, schema: &Schema) -> Result<Self> {
-        match ::memory::Memory::open_with_schema(path, schema) {
+        match ::matrix::Matrix::open_with_schema(path, schema) {
             Ok(storage) => Ok(Self {
                 storage,
                 conversion: None,
             }),
-            Err(unversioned @ ::memory::Error::LegacyFileLacksSchema { .. }) => {
+            Err(unversioned @ ::matrix::Error::LegacyFileLacksSchema { .. }) => {
                 let conversion = match LegacySemaStore::new(path).convert() {
                     Ok(conversion) => conversion,
-                    Err(Error::Memory(
-                        ::memory::Error::NotSemaFile { .. }
-                        | ::memory::Error::AlreadyMemoryFile { .. },
+                    Err(Error::Matrix(
+                        ::matrix::Error::NotSemaFile { .. }
+                        | ::matrix::Error::AlreadyMatrixFile { .. },
                     )) => return Err(unversioned.into()),
                     Err(refusal) => return Err(refusal),
                 };
                 let storage =
-                    ::memory::Memory::open_with_schema(path, schema).map_err(|refusal| {
+                    ::matrix::Matrix::open_with_schema(path, schema).map_err(|refusal| {
                         Error::from(refusal).after_sema_conversion(Some(&conversion))
                     })?;
                 Ok(Self {
@@ -188,7 +188,7 @@ struct SemaRows {
 }
 
 impl SemaRows {
-    fn read(transaction: &ReadTransaction) -> ::memory::Result<Self> {
+    fn read(transaction: &ReadTransaction) -> ::matrix::Result<Self> {
         Ok(Self {
             layout: SEMA_COUNTERS.get(transaction, crate::engine::STORAGE_LAYOUT_KEY)?,
             families: SEMA_CATALOG
@@ -298,7 +298,7 @@ impl SemaRows {
                 return Err(Error::VersionedChainBroken { sequence });
             }
             let predecessor = match (previous, entry.previous_entry_digest()) {
-                (Some((sema, memory)), Some(named)) if named == sema => Some(memory),
+                (Some((sema, matrix)), Some(named)) if named == sema => Some(matrix),
                 (None, None) => None,
                 (None, Some(named)) if kept_digests.contains(&named) => Some(named),
                 _ => return Err(Error::VersionedChainBroken { sequence }),
@@ -342,7 +342,7 @@ impl SemaRows {
                 metadata.store_name().clone(),
                 StoreSchemaHash::of_families(
                     metadata.family_inventory().families(),
-                    DigestNamespace::Memory,
+                    DigestNamespace::Matrix,
                 ),
                 metadata.family_inventory().clone(),
                 metadata.covered(),
@@ -350,7 +350,7 @@ impl SemaRows {
                 covered_entry_digest,
                 view.digest(),
                 previous_checkpoint_digest,
-                segments.memory_references(metadata)?,
+                segments.matrix_references(metadata)?,
             );
             checkpoint_digests.insert(metadata.checkpoint_digest(), converted.checkpoint_digest());
             checkpoints.push(converted);
@@ -412,11 +412,11 @@ impl SemaRows {
 }
 
 /// The sema store schema hash of every family list the store holds — its
-/// catalog and each checkpoint's inventory — mapped to the memory hash of
+/// catalog and each checkpoint's inventory — mapped to the matrix hash of
 /// the same list. A store schema hash is not reversible; an entry's list
 /// is found by matching.
 struct SchemaHashes {
-    memory_by_sema: BTreeMap<StoreSchemaHash, StoreSchemaHash>,
+    matrix_by_sema: BTreeMap<StoreSchemaHash, StoreSchemaHash>,
 }
 
 impl SchemaHashes {
@@ -427,11 +427,11 @@ impl SchemaHashes {
                 .map(|metadata| metadata.family_inventory().families()),
         );
         Self {
-            memory_by_sema: lists
+            matrix_by_sema: lists
                 .map(|families| {
                     (
                         StoreSchemaHash::of_families(families, DigestNamespace::Sema),
-                        StoreSchemaHash::of_families(families, DigestNamespace::Memory),
+                        StoreSchemaHash::of_families(families, DigestNamespace::Matrix),
                     )
                 })
                 .collect(),
@@ -439,7 +439,7 @@ impl SchemaHashes {
     }
 
     fn converted(&self, entry: &VersionedCommitLogEntry) -> Result<StoreSchemaHash> {
-        self.memory_by_sema
+        self.matrix_by_sema
             .get(&entry.schema_hash())
             .copied()
             .ok_or(Error::SemaSchemaHashUnmatched {
@@ -450,7 +450,7 @@ impl SchemaHashes {
 }
 
 /// The store's checkpoint segments under their sema keys and their
-/// memory digests.
+/// matrix digests.
 struct SegmentRekeying<'rows> {
     by_sema: BTreeMap<SegmentDigest, (&'rows CheckpointSegment, SegmentDigest)>,
 }
@@ -472,7 +472,7 @@ impl<'rows> SegmentRekeying<'rows> {
             .map(|reference| {
                 self.by_sema
                     .get(&reference.digest())
-                    .map(|(segment, _memory)| (*segment).clone())
+                    .map(|(segment, _matrix)| (*segment).clone())
                     .ok_or(Error::SegmentMissing {
                         digest: reference.digest(),
                     })
@@ -480,14 +480,14 @@ impl<'rows> SegmentRekeying<'rows> {
             .collect()
     }
 
-    fn memory_references(&self, metadata: &CheckpointMetadata) -> Result<Vec<SegmentReference>> {
+    fn matrix_references(&self, metadata: &CheckpointMetadata) -> Result<Vec<SegmentReference>> {
         metadata
             .segments()
             .iter()
             .map(|reference| {
                 self.by_sema
                     .get(&reference.digest())
-                    .map(|(_segment, memory)| SegmentReference::new(*memory, reference.row_count()))
+                    .map(|(_segment, matrix)| SegmentReference::new(*matrix, reference.row_count()))
                     .ok_or(Error::SegmentMissing {
                         digest: reference.digest(),
                     })
@@ -557,7 +557,7 @@ impl ConvertedRows {
             .collect()
     }
 
-    fn write(&self, transaction: &WriteTransaction) -> ::memory::Result<()> {
+    fn write(&self, transaction: &WriteTransaction) -> ::matrix::Result<()> {
         use crate::commit_log::VERSIONED_COMMIT_LOG;
         use crate::commit_log::{CHAIN_HEAD, COMMIT_LOG, LATEST_ENTRY_DIGEST_KEY};
         use crate::engine::{

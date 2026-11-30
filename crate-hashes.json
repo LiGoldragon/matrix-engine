@@ -1,4 +1,7 @@
 {
+  "git+https://github.com/LiGoldragon/matrix.git?rev=403422674d4dfe6e1f5a20a5b1f327dd3ea53535#matrix@0.2.0": "1gp4ywsgd5q415symigbg290imbm1lwcdlv20r5ljiyzjfb73624",
+  "git+https://github.com/LiGoldragon/memory-engine.git?rev=32610884907461dc58c6c143f6f9fec0f13695fc#memory-engine@0.20.0": "19dknfksxr4610qanc29dmg0m721033lxa4ydq9xqga2c3m0znkf",
   "git+https://github.com/LiGoldragon/memory.git?rev=e78519c2fc8f213246328bf28f9e38f9a216f76e#memory@0.2.0": "0hkqy89l7h93a5pn0kkyq6sbvz7wnawn86f19j6lgvqza0s6mcrb",
+  "git+https://github.com/LiGoldragon/signal-matrix.git?rev=70093dda1bba78aea3c0dc09e1096290beac66ce#signal-matrix@0.2.0": "1yy3xdxg9jlyadsqsklmn3qy7m1xvngzbv648x2p48kqcfn10j25",
   "git+https://github.com/LiGoldragon/signal-sema.git?rev=4f3a24e6677ab9d200672851016c4c760c1e36e8#signal-sema@0.2.0": "0q6pgw0ymn5ylqlcnqldn7pf1dpv43vi07vqwf7lj5wd04bm3qac"
 }

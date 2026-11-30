@@ -16,7 +16,7 @@ use rkyv::validation::shared::SharedValidator;
 
 use crate::catalog::FamilyRegistration;
 use crate::{
-    Engine, EngineStoredValue, Error, ManifestEdge, MemoryDefinition, RecordKey, Result,
+    Engine, EngineStoredValue, Error, ManifestEdge, MatrixDefinition, RecordKey, Result,
     TableDescriptor, TableReference, TableRegistration, UpgradeFrom,
 };
 
@@ -33,7 +33,7 @@ pub enum UpgradeFault {
 }
 
 /// Upgrading a stored family from a pinned predecessor definition.
-pub trait MemoryUpgrades {
+pub trait MatrixUpgrades {
     /// Upgrade the family `descriptor` declares from `Predecessor`, or
     /// register it when the store holds the current definition or none.
     fn upgrade_table<Predecessor, Current>(
@@ -41,7 +41,7 @@ pub trait MemoryUpgrades {
         descriptor: TableDescriptor<Current>,
     ) -> UpgradeOutcome<Current, <Current as UpgradeFrom<Predecessor>>::Refusal>
     where
-        Predecessor: MemoryDefinition + EngineStoredValue + Send + Sync + 'static,
+        Predecessor: MatrixDefinition + EngineStoredValue + Send + Sync + 'static,
         <Predecessor as rkyv::Archive>::Archived: rkyv::Deserialize<Predecessor, HighDeserializer<rancor::Error>>
             + for<'validation> CheckBytes<
                 Strategy<Validator<ArchiveValidator<'validation>, SharedValidator>, rancor::Error>,
@@ -57,13 +57,13 @@ pub trait MemoryUpgrades {
     fn interrupt_upgrade_at(&self, fault: UpgradeFault);
 }
 
-impl MemoryUpgrades for Engine {
+impl MatrixUpgrades for Engine {
     fn upgrade_table<Predecessor, Current>(
         &mut self,
         descriptor: TableDescriptor<Current>,
     ) -> UpgradeOutcome<Current, <Current as UpgradeFrom<Predecessor>>::Refusal>
     where
-        Predecessor: MemoryDefinition + EngineStoredValue + Send + Sync + 'static,
+        Predecessor: MatrixDefinition + EngineStoredValue + Send + Sync + 'static,
         <Predecessor as rkyv::Archive>::Archived: rkyv::Deserialize<Predecessor, HighDeserializer<rancor::Error>>
             + for<'validation> CheckBytes<
                 Strategy<Validator<ArchiveValidator<'validation>, SharedValidator>, rancor::Error>,
@@ -100,7 +100,7 @@ impl MemoryUpgrades for Engine {
             Err(error) => return failed(StoragePhase::Admission, error),
         };
         let predecessors = match self.storage.read(|transaction| {
-            ::memory::Table::<String, Predecessor>::new(name.as_str()).iter(transaction)
+            ::matrix::Table::<String, Predecessor>::new(name.as_str()).iter(transaction)
         }) {
             Ok(rows) => rows,
             Err(error) => return failed(StoragePhase::Read, error.into()),
@@ -156,7 +156,7 @@ impl Engine {
         descriptor: &TableDescriptor<Current>,
     ) -> Result<ManifestEdge>
     where
-        Predecessor: MemoryDefinition,
+        Predecessor: MatrixDefinition,
         Current: UpgradeFrom<Predecessor>,
     {
         let table = descriptor.name().as_str().to_owned();
@@ -168,7 +168,7 @@ impl Engine {
         else {
             return Err(Error::PredecessorUndeclared {
                 table,
-                predecessor: Predecessor::memory_version(),
+                predecessor: Predecessor::matrix_version(),
             });
         };
         if !edge.is_forward() {

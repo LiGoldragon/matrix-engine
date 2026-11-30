@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use crate::{
-    FamilyIdentity, FamilyName, KeyedAssertion, ManifestEdge, MemoryDefinition, QueryPlan,
+    FamilyIdentity, FamilyName, KeyedAssertion, ManifestEdge, MatrixDefinition, QueryPlan,
     RecordIdentifier, RecordKey, Result, SchemaHash, UpgradeFrom,
 };
 
@@ -10,7 +10,7 @@ use crate::{
 /// restores the exact counter keys the original engine wrote.
 pub(crate) const IDENTIFIED_COUNTER_SUFFIX: &str = "next_record_identifier";
 
-/// The declaration of one domain-keyed Memory table.
+/// The declaration of one domain-keyed Matrix table.
 ///
 /// Implementations provide only structural data: the current redb coordinate,
 /// stable family identity, schema identity, stored record type, and authored
@@ -137,12 +137,12 @@ impl<RecordValue> TableDescriptor<RecordValue> {
     /// Name a pinned predecessor definition this one upgrades from: the
     /// manifest edge, mapped to the predecessor's and this definition's
     /// schema hashes. A store holding the predecessor opens, and upgrades
-    /// through [`crate::MemoryUpgrades::upgrade_table`] with the authored
+    /// through [`crate::MatrixUpgrades::upgrade_table`] with the authored
     /// [`UpgradeFrom`] conversion; an undeclared stored identity keeps
     /// failing closed.
     pub fn with_predecessor<Predecessor>(mut self) -> Self
     where
-        Predecessor: MemoryDefinition,
+        Predecessor: MatrixDefinition,
         RecordValue: UpgradeFrom<Predecessor>,
     {
         self.predecessors
@@ -251,8 +251,8 @@ impl<RecordValue> TableReference<RecordValue> {
         &self.name
     }
 
-    pub fn memory_table(&self) -> ::memory::Table<String, RecordValue> {
-        ::memory::Table::new(self.name.as_str())
+    pub fn matrix_table(&self) -> ::matrix::Table<String, RecordValue> {
+        ::matrix::Table::new(self.name.as_str())
     }
 }
 
@@ -268,8 +268,8 @@ impl<RecordValue> IdentifiedTableReference<RecordValue> {
         &self.name
     }
 
-    pub fn memory_table(&self) -> ::memory::Table<u64, RecordValue> {
-        ::memory::Table::new(self.name.as_str())
+    pub fn matrix_table(&self) -> ::matrix::Table<u64, RecordValue> {
+        ::matrix::Table::new(self.name.as_str())
     }
 }
 

@@ -1,4 +1,4 @@
-use memory_engine::{Engine, EngineOpen, SchemaVersion, TableSpecification};
+use matrix_engine::{Engine, EngineOpen, SchemaVersion, TableSpecification};
 
 mod fixture {
     include!("fixtures/domain_snapshot_table.rs");
@@ -8,10 +8,10 @@ use fixture::{Domain, DomainSnapshot, DomainSnapshots};
 
 #[test]
 fn declared_domain_snapshot_table_writes_and_reads_a_typed_domain_key() {
-    let temporary = tempfile::tempdir().expect("fresh Memory directory");
-    let path = temporary.path().join("table-specification.memory");
+    let temporary = tempfile::tempdir().expect("fresh Matrix directory");
+    let path = temporary.path().join("table-specification.matrix");
     let mut engine = Engine::open(EngineOpen::new(&path, SchemaVersion::new(1)))
-        .expect("fresh redb-backed Memory opens");
+        .expect("fresh redb-backed Matrix opens");
     engine
         .register_table(DomainSnapshots::descriptor())
         .expect("declared table registers");
@@ -32,16 +32,16 @@ fn declared_domain_snapshot_table_writes_and_reads_a_typed_domain_key() {
         .assert_keyed(
             DomainSnapshots::assertion(&domain, domain_snapshot.clone()).expect("typed assertion"),
         )
-        .expect("record commits through memory-engine");
+        .expect("record commits through matrix-engine");
     let snapshot = engine
         .match_records(DomainSnapshots::query(&domain).expect("typed key query"))
-        .expect("record reads through memory-engine");
+        .expect("record reads through matrix-engine");
 
     assert_eq!(snapshot.records(), std::slice::from_ref(&domain_snapshot));
     drop(engine);
 
     let mut reopened = Engine::open(EngineOpen::new(&path, SchemaVersion::new(1)))
-        .expect("redb-backed Memory reopens");
+        .expect("redb-backed Matrix reopens");
     reopened
         .register_table(DomainSnapshots::descriptor())
         .expect("declared table re-registers");

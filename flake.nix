@@ -1,5 +1,5 @@
 {
-  description = "The durable memory engine.";
+  description = "The durable matrix engine.";
 
   inputs.base.url = "github:LiGoldragon/build-base";
 
@@ -10,7 +10,7 @@
       extraChecks =
         { pkgs, binaries, ... }:
         let
-          library = binaries "memory-engine" [ "default" ];
+          library = binaries "matrix-engine" [ "default" ];
           graph = builtins.genericClosure {
             startSet = [
               {
@@ -87,12 +87,12 @@
         {
           dependency-boundary =
             assert pkgs.lib.assertMsg (builtins.all (name: !(builtins.elem name names)) forbidden)
-              "Retired envelopes, NOTA, and source-generation crates must stay outside the normal Memory engine graph";
+              "Retired envelopes, NOTA, and source-generation crates must stay outside the normal Matrix engine graph";
             assert pkgs.lib.assertMsg oneFamily
-              "The Memory engine normal graph contains distinct derivations or sources in one semver-compatible family";
+              "The Matrix engine normal graph contains distinct derivations or sources in one semver-compatible family";
             assert pkgs.lib.assertMsg approvedSyn
-              "The Memory engine normal graph contains an unapproved syn major (approved: 2, 3)";
-            pkgs.runCommand "memory-engine-dependency-boundary" { } ''
+              "The Matrix engine normal graph contains an unapproved syn major (approved: 2, 3)";
+            pkgs.runCommand "matrix-engine-dependency-boundary" { } ''
               test ! -d ${library}/bin
               mkdir -p $out
               cp ${pkgs.writeText "normal-dependencies.json" (builtins.toJSON dependencies)} $out/normal-dependencies.json

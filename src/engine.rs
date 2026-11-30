@@ -8,7 +8,7 @@ use rkyv::rancor::{self, Strategy};
 use rkyv::validation::Validator;
 use rkyv::validation::archive::ArchiveValidator;
 use rkyv::validation::shared::SharedValidator;
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use crate::catalog::FamilyRegistration;
 use crate::checkpoint::{
@@ -32,6 +32,7 @@ use crate::staging::{
     StageReceipt, StagedGroupSummary, Staging, StagingBase, StagingSession,
 };
 use crate::subscribe::{ActiveSubscription, SubscriptionRegistry};
+use crate::suffix_upgrade::{LegacyFence, SuffixStep, SuffixUpgrade};
 use crate::{
     Catalog, CommitRequest, DeltaKind, EngineStoredRecord, EngineStoredValue, Error,
     FamilyIdentity, IdentifiedAssertion, IdentifiedMutation, IdentifiedMutationReceipt,
@@ -45,10 +46,10 @@ use crate::{
     VersionedPayload, VersionedRecoveryTopology, VersionedReplay, VersioningPolicy, WriteOperation,
 };
 
-pub(crate) const CATALOG: ::memory::Table<&'static str, TableRegistration> =
-    ::memory::Table::new("__memory_engine_catalog");
-pub(crate) const COUNTERS: ::memory::Table<&'static str, u64> =
-    ::memory::Table::new("__memory_engine_counters");
+pub(crate) const CATALOG: ::matrix::Table<&'static str, TableRegistration> =
+    ::matrix::Table::new("__memory_engine_catalog");
+pub(crate) const COUNTERS: ::matrix::Table<&'static str, u64> =
+    ::matrix::Table::new("__memory_engine_counters");
 pub(crate) const LATEST_COMMIT_SEQUENCE_KEY: &str = "latest_commit_sequence";
 pub(crate) const LATEST_SNAPSHOT_KEY: &str = "latest_snapshot";
 const NEXT_SUBSCRIPTION_KEY: &str = "next_subscription";
@@ -70,26 +71,32 @@ pub(crate) const STORAGE_LAYOUT_KEY: &str = "engine_storage_layout";
 pub(crate) const STORAGE_LAYOUT: u64 = 7;
 /// The layout of stores written before the layout slot existed.
 pub(crate) const LAYOUT_BEFORE_SLOT: u64 = 1;
-pub(crate) const SUBSCRIPTIONS: ::memory::Table<u64, SubscriptionRegistration> =
-    ::memory::Table::new("__memory_engine_subscriptions");
-pub(crate) const IDENTIFIED_COUNTERS: ::memory::Table<String, u64> =
-    ::memory::Table::new("__memory_engine_identified_counters");
-pub(crate) const CHECKPOINTS: ::memory::Table<u64, CheckpointMetadata> =
-    ::memory::Table::new("__memory_engine_checkpoints");
-pub(crate) const CHECKPOINT_SEGMENTS: ::memory::Table<&'static [u8; 32], CheckpointSegment> =
-    ::memory::Table::new("__memory_engine_checkpoint_segments");
-pub(crate) const VERSIONING_POLICY: ::memory::Table<&'static str, VersioningPolicy> =
-    ::memory::Table::new("__memory_engine_versioning_policy");
+pub(crate) const SUBSCRIPTIONS: ::matrix::Table<u64, SubscriptionRegistration> =
+    ::matrix::Table::new("__memory_engine_subscriptions");
+pub(crate) const IDENTIFIED_COUNTERS: ::matrix::Table<String, u64> =
+    ::matrix::Table::new("__memory_engine_identified_counters");
+pub(crate) const CHECKPOINTS: ::matrix::Table<u64, CheckpointMetadata> =
+    ::matrix::Table::new("__memory_engine_checkpoints");
+pub(crate) const CHECKPOINT_SEGMENTS: ::matrix::Table<&'static [u8; 32], CheckpointSegment> =
+    ::matrix::Table::new("__memory_engine_checkpoint_segments");
+pub(crate) const VERSIONING_POLICY: ::matrix::Table<&'static str, VersioningPolicy> =
+    ::matrix::Table::new("__memory_engine_versioning_policy");
 const VERSIONING_POLICY_KEY: &str = "configured";
-pub(crate) const COMPACTION_INTENT: ::memory::Table<&'static str, CompactionIntent> =
-    ::memory::Table::new("__memory_engine_compaction_intent");
+pub(crate) const COMPACTION_INTENT: ::matrix::Table<&'static str, CompactionIntent> =
+    ::matrix::Table::new("__memory_engine_compaction_intent");
 const COMPACTION_INTENT_KEY: &str = "pending";
 
 pub struct Engine {
-    pub(crate) storage: ::memory::Memory,
+    pub(crate) storage: ::matrix::Matrix,
     /// The conversion this open made when the file was a store sema-engine
     /// wrote.
     sema_conversion: Option<SemaConversion>,
+    /// The upgrade this open made when the `.matrix` file was copied from
+    /// the `.memory` file beside it.
+    suffix_upgrade: Option<SuffixUpgrade>,
+    /// The lock on the `.memory` file beside the store, held while the
+    /// engine serves so that no old writer opens it; released on drop.
+    _legacy_fence: Option<LegacyFence>,
     pub(crate) catalog: Catalog,
     pub(crate) subscriptions: SubscriptionRegistry,
     pub(crate) versioning_policy: Option<VersioningPolicy>,
@@ -163,18 +170,22 @@ impl Engine {
     }
 
     fn open_unrecovered(request: EngineOpen) -> Result<Self> {
+        let SuffixStep { fence, upgrade } = SuffixStep::run(request.path(), request.fault())?;
         let OpenedStorage {
             storage,
             conversion: sema_conversion,
         } = OpenedStorage::open(request.path(), request.schema())?;
-        Self::open_over(storage, sema_conversion.clone(), request)
-            .map_err(|refusal| refusal.after_sema_conversion(sema_conversion.as_ref()))
+        let mut engine = Self::open_over(storage, sema_conversion.clone(), request)
+            .map_err(|refusal| refusal.after_sema_conversion(sema_conversion.as_ref()))?;
+        engine.suffix_upgrade = upgrade;
+        engine._legacy_fence = fence;
+        Ok(engine)
     }
 
     /// The open past the kernel: the storage layout, the versioning policy
     /// and the declared families, over storage already open.
     fn open_over(
-        storage: ::memory::Memory,
+        storage: ::matrix::Matrix,
         sema_conversion: Option<SemaConversion>,
         request: EngineOpen,
     ) -> Result<Self> {
@@ -188,7 +199,7 @@ impl Engine {
                 .collect(),
             // A catalog row that no longer decodes is a pre-family-identity
             // registration; surface the layout break, not a byte error.
-            Err(::memory::Error::RkyvDecode { table, .. }) if table == CATALOG.name() => {
+            Err(::matrix::Error::RkyvDecode { table, .. }) if table == CATALOG.name() => {
                 return Err(Error::StorageLayoutMismatch {
                     stored: LAYOUT_BEFORE_SLOT,
                     expected: STORAGE_LAYOUT,
@@ -220,6 +231,8 @@ impl Engine {
         Ok(Self {
             storage,
             sema_conversion,
+            suffix_upgrade: None,
+            _legacy_fence: None,
             catalog,
             subscriptions: SubscriptionRegistry::new(),
             versioning_policy: request.versioning_policy().cloned(),
@@ -232,9 +245,16 @@ impl Engine {
     }
 
     /// The conversion this open made first, when the file at its path was
-    /// a store sema-engine wrote; `None` for a new store or a memory store.
+    /// a store sema-engine wrote; `None` for a new store or a matrix store.
     pub fn sema_conversion(&self) -> Option<&SemaConversion> {
         self.sema_conversion.as_ref()
+    }
+
+    /// The upgrade this open made first, when the path ended `.matrix`,
+    /// the file did not exist and the `.memory` file beside it did; `None`
+    /// on every later open and for any other path.
+    pub fn suffix_upgrade(&self) -> Option<&SuffixUpgrade> {
+        self.suffix_upgrade.as_ref()
     }
 
     pub fn register_table<RecordValue>(
@@ -322,13 +342,13 @@ impl Engine {
         for (key, _row) in carried {
             let record_key = crate::RecordKey::new(key.clone());
             log_operations.push(CommitLogOperation::new(
-                SemaOperation::Retract,
+                MatrixOperation::Retract,
                 name,
                 Some(record_key.clone()),
             ));
             if self.versioning_policy.is_some() {
                 versioned_operations.push(VersionedLogOperation::new(
-                    SemaOperation::Retract,
+                    MatrixOperation::Retract,
                     stored.clone(),
                     Some(record_key),
                     VersionedPayload::tombstone(),
@@ -338,13 +358,13 @@ impl Engine {
         for (key, row) in carried {
             let record_key = crate::RecordKey::new(key.clone());
             log_operations.push(CommitLogOperation::new(
-                SemaOperation::Assert,
+                MatrixOperation::Assert,
                 name,
                 Some(record_key.clone()),
             ));
             if self.versioning_policy.is_some() {
                 versioned_operations.push(VersionedLogOperation::new(
-                    SemaOperation::Assert,
+                    MatrixOperation::Assert,
                     evolved_identity.clone(),
                     Some(record_key),
                     self.versioned_record_payload(name, row)?,
@@ -374,7 +394,7 @@ impl Engine {
         let counts = self.log_counts()?;
         self.storage.write(|transaction| {
             for (key, row) in carried {
-                ::memory::Table::<String, RecordValue>::new(name.as_str()).insert(
+                ::matrix::Table::<String, RecordValue>::new(name.as_str()).insert(
                     transaction,
                     key.clone(),
                     row,
@@ -448,7 +468,7 @@ impl Engine {
             commit_sequence,
             snapshot,
             CommitLogOperation::new(
-                SemaOperation::Assert,
+                MatrixOperation::Assert,
                 *assertion.table().name(),
                 Some(key.clone()),
             ),
@@ -456,7 +476,7 @@ impl Engine {
         let versioned_entry = self.versioned_record_entry(
             commit_sequence,
             snapshot,
-            SemaOperation::Assert,
+            MatrixOperation::Assert,
             *assertion.table().name(),
             Some(key),
             assertion.record(),
@@ -464,7 +484,7 @@ impl Engine {
         let counter_key = assertion.table().name().identified_counter_key();
         let counts = self.log_counts()?;
         self.storage.write(|transaction| {
-            assertion.table().memory_table().insert(
+            assertion.table().matrix_table().insert(
                 transaction,
                 identifier.value(),
                 assertion.record(),
@@ -482,7 +502,7 @@ impl Engine {
         })?;
 
         let receipt = IdentifiedMutationReceipt::new(
-            SemaOperation::Assert,
+            MatrixOperation::Assert,
             *assertion.table().name(),
             identifier,
             commit_sequence,
@@ -515,7 +535,7 @@ impl Engine {
         let Some(_record) = self.storage.read(|transaction| {
             retraction
                 .table()
-                .memory_table()
+                .matrix_table()
                 .get(transaction, retraction.identifier().value())
         })?
         else {
@@ -531,7 +551,7 @@ impl Engine {
             commit_sequence,
             snapshot,
             CommitLogOperation::new(
-                SemaOperation::Retract,
+                MatrixOperation::Retract,
                 *retraction.table().name(),
                 Some(key.clone()),
             ),
@@ -539,7 +559,7 @@ impl Engine {
         let versioned_entry = self.versioned_tombstone_entry(
             commit_sequence,
             snapshot,
-            SemaOperation::Retract,
+            MatrixOperation::Retract,
             *retraction.table().name(),
             Some(key),
         )?;
@@ -547,7 +567,7 @@ impl Engine {
         let removed = self.storage.write(|transaction| {
             let removed = retraction
                 .table()
-                .memory_table()
+                .matrix_table()
                 .remove(transaction, retraction.identifier().value())?;
             if removed {
                 CommitLog::append_commit(transaction, &entry, counts.next_commit())?;
@@ -572,7 +592,7 @@ impl Engine {
         }
 
         let receipt = IdentifiedMutationReceipt::new(
-            SemaOperation::Retract,
+            MatrixOperation::Retract,
             *retraction.table().name(),
             retraction.identifier(),
             commit_sequence,
@@ -605,7 +625,7 @@ impl Engine {
         let Some(_record) = self.storage.read(|transaction| {
             mutation
                 .table()
-                .memory_table()
+                .matrix_table()
                 .get(transaction, mutation.identifier().value())
         })?
         else {
@@ -619,7 +639,7 @@ impl Engine {
             commit_sequence,
             snapshot,
             CommitLogOperation::new(
-                SemaOperation::Mutate,
+                MatrixOperation::Mutate,
                 *mutation.table().name(),
                 Some(key.clone()),
             ),
@@ -627,14 +647,14 @@ impl Engine {
         let versioned_entry = self.versioned_record_entry(
             commit_sequence,
             snapshot,
-            SemaOperation::Mutate,
+            MatrixOperation::Mutate,
             *mutation.table().name(),
             Some(key),
             mutation.record(),
         )?;
         let counts = self.log_counts()?;
         self.storage.write(|transaction| {
-            mutation.table().memory_table().insert(
+            mutation.table().matrix_table().insert(
                 transaction,
                 mutation.identifier().value(),
                 mutation.record(),
@@ -651,7 +671,7 @@ impl Engine {
         })?;
 
         let receipt = IdentifiedMutationReceipt::new(
-            SemaOperation::Mutate,
+            MatrixOperation::Mutate,
             *mutation.table().name(),
             mutation.identifier(),
             commit_sequence,
@@ -705,7 +725,7 @@ impl Engine {
             .read(|transaction| {
                 assertion
                     .table()
-                    .memory_table()
+                    .matrix_table()
                     .get(transaction, key.to_owned_string())
             })?
             .is_some()
@@ -720,7 +740,7 @@ impl Engine {
             commit_sequence,
             snapshot,
             CommitLogOperation::new(
-                SemaOperation::Assert,
+                MatrixOperation::Assert,
                 *assertion.table().name(),
                 Some(key.clone()),
             ),
@@ -728,14 +748,14 @@ impl Engine {
         let versioned_entry = self.versioned_record_entry(
             commit_sequence,
             snapshot,
-            SemaOperation::Assert,
+            MatrixOperation::Assert,
             *assertion.table().name(),
             Some(key.clone()),
             assertion.record(),
         )?;
         let counts = self.log_counts()?;
         self.storage.write(|transaction| {
-            assertion.table().memory_table().insert(
+            assertion.table().matrix_table().insert(
                 transaction,
                 key.to_owned_string(),
                 assertion.record(),
@@ -759,7 +779,7 @@ impl Engine {
         );
 
         let receipt = crate::MutationReceipt::new(
-            SemaOperation::Assert,
+            MatrixOperation::Assert,
             *assertion.table().name(),
             key,
             commit_sequence,
@@ -813,7 +833,7 @@ impl Engine {
             .read(|transaction| {
                 mutation
                     .table()
-                    .memory_table()
+                    .matrix_table()
                     .get(transaction, key.to_owned_string())
             })?
             .is_none()
@@ -828,7 +848,7 @@ impl Engine {
             commit_sequence,
             snapshot,
             CommitLogOperation::new(
-                SemaOperation::Mutate,
+                MatrixOperation::Mutate,
                 *mutation.table().name(),
                 Some(key.clone()),
             ),
@@ -836,14 +856,14 @@ impl Engine {
         let versioned_entry = self.versioned_record_entry(
             commit_sequence,
             snapshot,
-            SemaOperation::Mutate,
+            MatrixOperation::Mutate,
             *mutation.table().name(),
             Some(key.clone()),
             mutation.record(),
         )?;
         let counts = self.log_counts()?;
         self.storage.write(|transaction| {
-            mutation.table().memory_table().insert(
+            mutation.table().matrix_table().insert(
                 transaction,
                 key.to_owned_string(),
                 mutation.record(),
@@ -867,7 +887,7 @@ impl Engine {
         );
 
         let receipt = crate::MutationReceipt::new(
-            SemaOperation::Mutate,
+            MatrixOperation::Mutate,
             *mutation.table().name(),
             key,
             commit_sequence,
@@ -900,7 +920,7 @@ impl Engine {
         let Some(record) = self.storage.read(|transaction| {
             retraction
                 .table()
-                .memory_table()
+                .matrix_table()
                 .get(transaction, retraction.key().to_owned_string())
         })?
         else {
@@ -914,7 +934,7 @@ impl Engine {
             commit_sequence,
             snapshot,
             CommitLogOperation::new(
-                SemaOperation::Retract,
+                MatrixOperation::Retract,
                 *retraction.table().name(),
                 Some(key.clone()),
             ),
@@ -922,7 +942,7 @@ impl Engine {
         let versioned_entry = self.versioned_tombstone_entry(
             commit_sequence,
             snapshot,
-            SemaOperation::Retract,
+            MatrixOperation::Retract,
             *retraction.table().name(),
             Some(key.clone()),
         )?;
@@ -930,7 +950,7 @@ impl Engine {
         let removed = self.storage.write(|transaction| {
             let removed = retraction
                 .table()
-                .memory_table()
+                .matrix_table()
                 .remove(transaction, key.to_owned_string())?;
             if removed {
                 CommitLog::append_commit(transaction, &entry, counts.next_commit())?;
@@ -960,7 +980,7 @@ impl Engine {
         );
 
         let receipt = crate::MutationReceipt::new(
-            SemaOperation::Retract,
+            MatrixOperation::Retract,
             *retraction.table().name(),
             key,
             commit_sequence,
@@ -1019,7 +1039,7 @@ impl Engine {
                         .read(|transaction| {
                             request
                                 .table()
-                                .memory_table()
+                                .matrix_table()
                                 .get(transaction, key.to_owned_string())
                         })?
                         .is_some()
@@ -1027,13 +1047,13 @@ impl Engine {
                         return Err(self.duplicate_assert_key(request.table(), &key));
                     }
                     log_operations.push(CommitLogOperation::new(
-                        SemaOperation::Assert,
+                        MatrixOperation::Assert,
                         *request.table().name(),
                         Some(key.clone()),
                     ));
                     if let Some(family) = versioned_family.as_ref() {
                         versioned_operations.push(VersionedLogOperation::new(
-                            SemaOperation::Assert,
+                            MatrixOperation::Assert,
                             family.clone(),
                             Some(key.clone()),
                             self.versioned_record_payload(*request.table().name(), record)?,
@@ -1051,7 +1071,7 @@ impl Engine {
                         .read(|transaction| {
                             request
                                 .table()
-                                .memory_table()
+                                .matrix_table()
                                 .get(transaction, key.to_owned_string())
                         })?
                         .is_none()
@@ -1059,13 +1079,13 @@ impl Engine {
                         return Err(self.record_not_found(request.table(), &key));
                     }
                     log_operations.push(CommitLogOperation::new(
-                        SemaOperation::Mutate,
+                        MatrixOperation::Mutate,
                         *request.table().name(),
                         Some(key.clone()),
                     ));
                     if let Some(family) = versioned_family.as_ref() {
                         versioned_operations.push(VersionedLogOperation::new(
-                            SemaOperation::Mutate,
+                            MatrixOperation::Mutate,
                             family.clone(),
                             Some(key.clone()),
                             self.versioned_record_payload(*request.table().name(), record)?,
@@ -1080,20 +1100,20 @@ impl Engine {
                     let Some(record) = self.storage.read(|transaction| {
                         request
                             .table()
-                            .memory_table()
+                            .matrix_table()
                             .get(transaction, key.to_owned_string())
                     })?
                     else {
                         return Err(self.record_not_found(request.table(), key));
                     };
                     log_operations.push(CommitLogOperation::new(
-                        SemaOperation::Retract,
+                        MatrixOperation::Retract,
                         *request.table().name(),
                         Some(key.clone()),
                     ));
                     if let Some(family) = versioned_family.as_ref() {
                         versioned_operations.push(VersionedLogOperation::new(
-                            SemaOperation::Retract,
+                            MatrixOperation::Retract,
                             family.clone(),
                             Some(key.clone()),
                             VersionedPayload::tombstone(),
@@ -1133,7 +1153,7 @@ impl Engine {
             for operation in request.operations() {
                 match operation {
                     WriteOperation::Assert(record) | WriteOperation::Mutate(record) => {
-                        request.table().memory_table().insert(
+                        request.table().matrix_table().insert(
                             transaction,
                             record.record_key().to_owned_string(),
                             record,
@@ -1142,7 +1162,7 @@ impl Engine {
                     WriteOperation::Retract(key) => {
                         let _removed = request
                             .table()
-                            .memory_table()
+                            .matrix_table()
                             .remove(transaction, key.to_owned_string())?;
                     }
                 }
@@ -1212,7 +1232,7 @@ impl Engine {
         let records = records?;
 
         Ok(QuerySnapshot::new(
-            SemaOperation::Match,
+            MatrixOperation::Match,
             *query.table().name(),
             database_marker,
             records,
@@ -1246,7 +1266,7 @@ impl Engine {
                     ),
                     query
                         .table()
-                        .memory_table()
+                        .matrix_table()
                         .iter(transaction)?
                         .into_iter()
                         .map(|(identifier, record)| {
@@ -1264,7 +1284,7 @@ impl Engine {
                         ),
                         query
                             .table()
-                            .memory_table()
+                            .matrix_table()
                             .get(transaction, identifier.value())?
                             .map(|record| IdentifiedRecord::new(*identifier, record))
                             .into_iter()
@@ -1281,7 +1301,7 @@ impl Engine {
                         ),
                         query
                             .table()
-                            .memory_table()
+                            .matrix_table()
                             .iter(transaction)?
                             .into_iter()
                             .filter_map(|(identifier, record)| {
@@ -1299,7 +1319,7 @@ impl Engine {
         };
 
         Ok(IdentifiedQuerySnapshot::new(
-            SemaOperation::Match,
+            MatrixOperation::Match,
             *query.table().name(),
             database_marker,
             records,
@@ -1320,7 +1340,7 @@ impl Engine {
         let table = *query.table().name();
         let snapshot = self.match_records(query)?;
         Ok(crate::ValidationReceipt::new(
-            SemaOperation::Validate,
+            MatrixOperation::Validate,
             table,
             snapshot.database_marker(),
             snapshot.records().len(),
@@ -1604,21 +1624,21 @@ impl Engine {
                         family: registered.family().as_str().to_owned(),
                     })?;
                 match operation.operation() {
-                    SemaOperation::Assert => {
+                    MatrixOperation::Assert => {
                         self.assert_keyed(KeyedAssertion::new(
                             *replay.table(),
                             key,
                             self.replayed_record(replay.table(), operation.payload())?,
                         ))?;
                     }
-                    SemaOperation::Mutate => {
+                    MatrixOperation::Mutate => {
                         self.mutate_keyed(KeyedMutation::new(
                             *replay.table(),
                             key,
                             self.replayed_record(replay.table(), operation.payload())?,
                         ))?;
                     }
-                    SemaOperation::Retract => {
+                    MatrixOperation::Retract => {
                         self.retract(Retraction::new(*replay.table(), key))?;
                     }
                     other => {
@@ -2466,7 +2486,7 @@ impl Engine {
                 });
             }
             let recomputed = crate::EntryDigest::from_entry_fields(
-                crate::versioning::DigestNamespace::Memory,
+                crate::versioning::DigestNamespace::Matrix,
                 entry.store_name(),
                 entry.schema_hash(),
                 entry.commit_sequence(),
@@ -2502,7 +2522,7 @@ impl Engine {
         let mut identified_advances: HashMap<String, u64> = HashMap::new();
         for entry in group.entries() {
             for operation in entry.operations() {
-                if operation.operation() == SemaOperation::Assert
+                if operation.operation() == MatrixOperation::Assert
                     && let Some(crate::RecordKey::Identifier(identifier)) = operation.key()
                 {
                     identified_advances.insert(
@@ -2575,13 +2595,13 @@ impl Engine {
                     continue;
                 };
                 let (kind, bytes) = match (operation.operation(), operation.payload()) {
-                    (SemaOperation::Assert, VersionedPayload::Record { bytes }) => {
+                    (MatrixOperation::Assert, VersionedPayload::Record { bytes }) => {
                         (DeltaKind::Assert, bytes.clone())
                     }
-                    (SemaOperation::Mutate, VersionedPayload::Record { bytes }) => {
+                    (MatrixOperation::Mutate, VersionedPayload::Record { bytes }) => {
                         (DeltaKind::Mutate, bytes.clone())
                     }
-                    (SemaOperation::Retract, _) => {
+                    (MatrixOperation::Retract, _) => {
                         let Some(pre_image) = group.retract_pre_image(entry_index, operation_index)
                         else {
                             continue;
@@ -2712,10 +2732,10 @@ impl Engine {
             self.versioned_record_payload(*assertion.table().name(), assertion.record())?;
         session.set_overlay(table_name, &key, OverlayPresence::Present);
         let (commit_sequence, snapshot) = session.append_entry(NonEmpty::single(
-            VersionedLogOperation::new(SemaOperation::Assert, family, Some(key.clone()), payload),
+            VersionedLogOperation::new(MatrixOperation::Assert, family, Some(key.clone()), payload),
         ));
         Ok(crate::MutationReceipt::new(
-            SemaOperation::Assert,
+            MatrixOperation::Assert,
             *assertion.table().name(),
             key,
             commit_sequence,
@@ -2746,10 +2766,10 @@ impl Engine {
         let payload = self.versioned_record_payload(*mutation.table().name(), mutation.record())?;
         session.set_overlay(table_name, &key, OverlayPresence::Present);
         let (commit_sequence, snapshot) = session.append_entry(NonEmpty::single(
-            VersionedLogOperation::new(SemaOperation::Mutate, family, Some(key.clone()), payload),
+            VersionedLogOperation::new(MatrixOperation::Mutate, family, Some(key.clone()), payload),
         ));
         Ok(crate::MutationReceipt::new(
-            SemaOperation::Mutate,
+            MatrixOperation::Mutate,
             *mutation.table().name(),
             key,
             commit_sequence,
@@ -2776,7 +2796,7 @@ impl Engine {
                 .read(|transaction| {
                     retraction
                         .table()
-                        .memory_table()
+                        .matrix_table()
                         .get(transaction, key.to_owned_string())
                 })?
                 .map(|record: RecordValue| {
@@ -2792,13 +2812,13 @@ impl Engine {
         session.park_pre_image(0, pre_image);
         let (commit_sequence, snapshot) =
             session.append_entry(NonEmpty::single(VersionedLogOperation::new(
-                SemaOperation::Retract,
+                MatrixOperation::Retract,
                 family,
                 Some(key.clone()),
                 VersionedPayload::tombstone(),
             )));
         Ok(crate::MutationReceipt::new(
-            SemaOperation::Retract,
+            MatrixOperation::Retract,
             *retraction.table().name(),
             key,
             commit_sequence,
@@ -2832,10 +2852,10 @@ impl Engine {
             OverlayPresence::Present,
         );
         let (commit_sequence, snapshot) = session.append_entry(NonEmpty::single(
-            VersionedLogOperation::new(SemaOperation::Assert, family, Some(key), payload),
+            VersionedLogOperation::new(MatrixOperation::Assert, family, Some(key), payload),
         ));
         Ok(IdentifiedMutationReceipt::new(
-            SemaOperation::Assert,
+            MatrixOperation::Assert,
             *assertion.table().name(),
             identifier,
             commit_sequence,
@@ -2866,10 +2886,10 @@ impl Engine {
         let payload = self.versioned_record_payload(*mutation.table().name(), mutation.record())?;
         session.set_overlay(table_name, &key, OverlayPresence::Present);
         let (commit_sequence, snapshot) = session.append_entry(NonEmpty::single(
-            VersionedLogOperation::new(SemaOperation::Mutate, family, Some(key), payload),
+            VersionedLogOperation::new(MatrixOperation::Mutate, family, Some(key), payload),
         ));
         Ok(IdentifiedMutationReceipt::new(
-            SemaOperation::Mutate,
+            MatrixOperation::Mutate,
             *mutation.table().name(),
             mutation.identifier(),
             commit_sequence,
@@ -2896,7 +2916,7 @@ impl Engine {
                 .read(|transaction| {
                     retraction
                         .table()
-                        .memory_table()
+                        .matrix_table()
                         .get(transaction, retraction.identifier().value())
                 })?
                 .map(|record: RecordValue| {
@@ -2914,13 +2934,13 @@ impl Engine {
         session.park_pre_image(0, pre_image);
         let (commit_sequence, snapshot) =
             session.append_entry(NonEmpty::single(VersionedLogOperation::new(
-                SemaOperation::Retract,
+                MatrixOperation::Retract,
                 family,
                 Some(key),
                 VersionedPayload::tombstone(),
             )));
         Ok(IdentifiedMutationReceipt::new(
-            SemaOperation::Retract,
+            MatrixOperation::Retract,
             *retraction.table().name(),
             retraction.identifier(),
             commit_sequence,
@@ -2959,7 +2979,7 @@ impl Engine {
                         return Err(self.duplicate_assert_key(request.table(), &key));
                     }
                     operations.push(VersionedLogOperation::new(
-                        SemaOperation::Assert,
+                        MatrixOperation::Assert,
                         family.clone(),
                         Some(key.clone()),
                         self.versioned_record_payload(*request.table().name(), record)?,
@@ -2977,7 +2997,7 @@ impl Engine {
                         return Err(self.record_not_found(request.table(), &key));
                     }
                     operations.push(VersionedLogOperation::new(
-                        SemaOperation::Mutate,
+                        MatrixOperation::Mutate,
                         family.clone(),
                         Some(key.clone()),
                         self.versioned_record_payload(*request.table().name(), record)?,
@@ -2993,7 +3013,7 @@ impl Engine {
                             .read(|transaction| {
                                 request
                                     .table()
-                                    .memory_table()
+                                    .matrix_table()
                                     .get(transaction, key.to_owned_string())
                             })?
                             .map(|record: RecordValue| {
@@ -3005,7 +3025,7 @@ impl Engine {
                         return Err(self.record_not_found(request.table(), key));
                     };
                     operations.push(VersionedLogOperation::new(
-                        SemaOperation::Retract,
+                        MatrixOperation::Retract,
                         family.clone(),
                         Some(key.clone()),
                         VersionedPayload::tombstone(),
@@ -3103,7 +3123,7 @@ impl Engine {
     {
         let committed: Vec<(String, RecordValue)> = self
             .storage
-            .read(|transaction| query.table().memory_table().iter(transaction))?;
+            .read(|transaction| query.table().matrix_table().iter(transaction))?;
         let mut rows: BTreeMap<String, RecordValue> = committed.into_iter().collect();
         for (key, effect) in session.overlay_effects_for_table(query.table().name().as_str()) {
             match effect {
@@ -3127,7 +3147,7 @@ impl Engine {
             .node()
             .select(&crate::query::OverlaidRows::new(rows))?;
         Ok(QuerySnapshot::new(
-            SemaOperation::Match,
+            MatrixOperation::Match,
             *query.table().name(),
             database_marker,
             records,
@@ -3148,7 +3168,7 @@ impl Engine {
     {
         let committed: Vec<(u64, RecordValue)> = self
             .storage
-            .read(|transaction| query.table().memory_table().iter(transaction))?;
+            .read(|transaction| query.table().matrix_table().iter(transaction))?;
         let mut rows: BTreeMap<u64, RecordValue> = committed.into_iter().collect();
         for (key, effect) in session.overlay_effects_for_table(query.table().name().as_str()) {
             let crate::RecordKey::Identifier(identifier) = key else {
@@ -3195,7 +3215,7 @@ impl Engine {
                 .collect(),
         };
         Ok(IdentifiedQuerySnapshot::new(
-            SemaOperation::Match,
+            MatrixOperation::Match,
             *query.table().name(),
             database_marker,
             records,
@@ -3232,7 +3252,7 @@ impl Engine {
     {
         Ok(self
             .storage
-            .read(|transaction| table.memory_table().get(transaction, key.to_owned_string()))?
+            .read(|transaction| table.matrix_table().get(transaction, key.to_owned_string()))?
             .is_some())
     }
 
@@ -3250,7 +3270,7 @@ impl Engine {
     {
         Ok(self
             .storage
-            .read(|transaction| table.memory_table().get(transaction, identifier.value()))?
+            .read(|transaction| table.matrix_table().get(transaction, identifier.value()))?
             .is_some())
     }
 
@@ -3316,7 +3336,7 @@ impl Engine {
     /// stamped fresh; an older store that already opted into versioning
     /// refolds the layout-introduced derived slots from its complete
     /// log; everything else hard-fails with a typed layout error.
-    fn validated_storage_layout(storage: &::memory::Memory) -> Result<LayoutOpenPlan> {
+    fn validated_storage_layout(storage: &::matrix::Matrix) -> Result<LayoutOpenPlan> {
         let stored = storage.read(|transaction| COUNTERS.get(transaction, STORAGE_LAYOUT_KEY))?;
         match stored {
             // Current layout: idempotent open, nothing to do.
@@ -3377,9 +3397,9 @@ impl Engine {
     /// transaction. Runs only after every read-only validation passed, so
     /// an open that rejects a store never mutates the store it rejects.
     fn apply_layout_plan(
-        transaction: &::memory::WriteTransaction,
+        transaction: &::matrix::WriteTransaction,
         plan: &LayoutOpenPlan,
-    ) -> ::memory::Result<()> {
+    ) -> ::matrix::Result<()> {
         match plan {
             LayoutOpenPlan::Current => Ok(()),
             LayoutOpenPlan::StampFresh => {
@@ -3399,7 +3419,7 @@ impl Engine {
     /// versioned store obtains this row during its validated layout-6 open;
     /// that migration is additive and never deletes historical rows.
     fn validated_versioning_policy(
-        storage: &::memory::Memory,
+        storage: &::matrix::Matrix,
         requested: Option<&VersioningPolicy>,
     ) -> Result<Option<VersioningPolicy>> {
         let recorded = storage
@@ -3418,7 +3438,7 @@ impl Engine {
     /// families new to the catalog (with an identified family's counter).
     /// A crash or failure anywhere inside leaves none of it.
     fn persist_open(
-        storage: &::memory::Memory,
+        storage: &::matrix::Matrix,
         plan: &LayoutOpenPlan,
         policy: Option<&VersioningPolicy>,
         families: &[(FamilyKeying, TableName, TableRegistration)],
@@ -3653,7 +3673,7 @@ impl Engine {
         &self,
         commit_sequence: crate::CommitSequence,
         snapshot: SnapshotIdentifier,
-        operation: SemaOperation,
+        operation: MatrixOperation,
         table_name: TableName,
         key: Option<crate::RecordKey>,
         record: &RecordValue,
@@ -3685,7 +3705,7 @@ impl Engine {
         &self,
         commit_sequence: crate::CommitSequence,
         snapshot: SnapshotIdentifier,
-        operation: SemaOperation,
+        operation: MatrixOperation,
         table_name: TableName,
         key: Option<crate::RecordKey>,
     ) -> Result<Option<VersionedCommitLogEntry>> {
@@ -3745,7 +3765,7 @@ impl Engine {
     {
         Ok(self
             .storage
-            .read(|transaction| table.memory_table().get(transaction, key.to_owned_string()))?)
+            .read(|transaction| table.matrix_table().get(transaction, key.to_owned_string()))?)
     }
 
     pub(crate) fn atomic_duplicate_assert<RecordValue>(
@@ -3781,7 +3801,7 @@ impl Engine {
 
     pub(crate) fn atomic_versioned_operation(
         &self,
-        operation: SemaOperation,
+        operation: MatrixOperation,
         table: TableName,
         key: RecordKey,
         payload: VersionedPayload,
@@ -3860,10 +3880,10 @@ impl Engine {
     /// disabled store carries no versioned entry, so this is a no-op.
     pub(crate) fn insert_versioned_entry(
         &self,
-        transaction: &::memory::WriteTransaction,
+        transaction: &::matrix::WriteTransaction,
         entry: &Option<VersionedCommitLogEntry>,
         versioned_count: u64,
-    ) -> ::memory::Result<()> {
+    ) -> ::matrix::Result<()> {
         if let Some(entry) = entry {
             CommitLog::append_versioned(transaction, entry, versioned_count)?;
             if self.versioning_policy.as_ref().is_some_and(|policy| {
@@ -3897,18 +3917,18 @@ enum LayoutOpenPlan {
 /// component-local tables. The type deliberately has no write surface:
 /// durable writes exist only behind the engine's logged choke points.
 pub struct StorageReader<'engine> {
-    storage: &'engine ::memory::Memory,
+    storage: &'engine ::matrix::Matrix,
 }
 
 impl<'engine> StorageReader<'engine> {
-    fn new(storage: &'engine ::memory::Memory) -> Self {
+    fn new(storage: &'engine ::matrix::Matrix) -> Self {
         Self { storage }
     }
 
     pub fn read<Row>(
         &self,
-        body: impl FnOnce(&::memory::ReadTransaction) -> ::memory::Result<Row>,
-    ) -> ::memory::Result<Row> {
+        body: impl FnOnce(&::matrix::ReadTransaction) -> ::matrix::Result<Row>,
+    ) -> ::matrix::Result<Row> {
         self.storage.read(body)
     }
 }
@@ -3992,7 +4012,7 @@ mod local_checkpoint_vestige_tests {
         fn open(&self) -> Engine {
             Engine::open(
                 EngineOpen::new(
-                    self.directory.path().join("vestige.memory"),
+                    self.directory.path().join("vestige.matrix"),
                     SchemaVersion::new(1),
                 )
                 .with_versioning(VersioningPolicy::new(VersionedStoreName::new("vestige"))),

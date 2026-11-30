@@ -1,33 +1,33 @@
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 #[test]
-fn signal_sema_operation_set_is_closed_at_six_operations_without_atomic() {
+fn signal_matrix_operation_set_is_closed_at_six_operations_without_atomic() {
     let operations = [
-        SemaOperation::Assert,
-        SemaOperation::Mutate,
-        SemaOperation::Retract,
-        SemaOperation::Match,
-        SemaOperation::Subscribe,
-        SemaOperation::Validate,
+        MatrixOperation::Assert,
+        MatrixOperation::Mutate,
+        MatrixOperation::Retract,
+        MatrixOperation::Match,
+        MatrixOperation::Subscribe,
+        MatrixOperation::Validate,
     ];
 
     assert_eq!(operations.len(), 6);
     for operation in operations {
-        assert!(SemaOperationWitness::accepts(operation));
+        assert!(MatrixOperationWitness::accepts(operation));
     }
 }
 
-struct SemaOperationWitness;
+struct MatrixOperationWitness;
 
-impl SemaOperationWitness {
-    fn accepts(operation: SemaOperation) -> bool {
+impl MatrixOperationWitness {
+    fn accepts(operation: MatrixOperation) -> bool {
         match operation {
-            SemaOperation::Assert
-            | SemaOperation::Mutate
-            | SemaOperation::Retract
-            | SemaOperation::Match
-            | SemaOperation::Subscribe
-            | SemaOperation::Validate => true,
+            MatrixOperation::Assert
+            | MatrixOperation::Mutate
+            | MatrixOperation::Retract
+            | MatrixOperation::Match
+            | MatrixOperation::Subscribe
+            | MatrixOperation::Validate => true,
         }
     }
 }

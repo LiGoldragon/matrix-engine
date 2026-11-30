@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, CompactionFault, Engine, EngineOpen, EngineRecord, FamilyName, IdentifiedAssertion,
     IdentifiedMutation, IdentifiedRetraction, IdentifiedTableDescriptor, Mutation, QueryPlan,
     RecordKey, Retraction, SchemaHash, SchemaVersion, TableDescriptor, TableName,
@@ -54,7 +54,7 @@ impl Fixture {
     }
 
     fn path(&self) -> PathBuf {
-        self.directory.path().join("history.memory")
+        self.directory.path().join("history.matrix")
     }
 
     fn open(&self) -> Engine {
@@ -218,7 +218,7 @@ fn local_checkpoint_acknowledgement_is_rejected_for_mirrored_store_without_mutat
         .expect_err("a mirror topology cannot claim local-checkpoint recovery");
     assert!(matches!(
         error,
-        memory_engine::Error::HistoryCompactionTopologyMismatch { .. }
+        matrix_engine::Error::HistoryCompactionTopologyMismatch { .. }
     ));
     assert_eq!(
         engine.versioned_commit_log().expect("log reads").len(),
@@ -318,7 +318,7 @@ fn every_durable_compaction_phase_recovers_retraction_heavy_history_after_restar
                     .with_retention(VersionedHistoryRetention::new(0)),
             ),
             &ThoughtDirectory {
-                table: memory_engine::TableReference::new(TableName::new("thoughts")),
+                table: matrix_engine::TableReference::new(TableName::new("thoughts")),
             },
         )
         .expect("supervised recovery resolves the intent before serving");
@@ -361,11 +361,11 @@ fn every_durable_compaction_phase_recovers_retraction_heavy_history_after_restar
 }
 
 struct ThoughtDirectory {
-    table: memory_engine::TableReference<Thought>,
+    table: matrix_engine::TableReference<Thought>,
 }
 
-impl memory_engine::FamilyDirectory for ThoughtDirectory {
-    fn materialize(&self, row: memory_engine::RowMaterializer<'_>) -> memory_engine::Result<()> {
+impl matrix_engine::FamilyDirectory for ThoughtDirectory {
+    fn materialize(&self, row: matrix_engine::RowMaterializer<'_>) -> matrix_engine::Result<()> {
         row.apply(self.table)
     }
 }

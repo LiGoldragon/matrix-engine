@@ -2,7 +2,7 @@
 //!
 //! A group is deliberately opaque: callers can add records from any registered
 //! table, while the engine retains the typed table handles needed to materialize
-//! every operation in the same MEMORY write transaction.
+//! every operation in the same MATRIX write transaction.
 
 use std::collections::HashSet;
 
@@ -13,7 +13,7 @@ use rkyv::rancor::{self, Strategy};
 use rkyv::validation::Validator;
 use rkyv::validation::archive::ArchiveValidator;
 use rkyv::validation::shared::SharedValidator;
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use crate::commit_log::CommitLog;
 use crate::engine::{COUNTERS, LATEST_COMMIT_SEQUENCE_KEY, LATEST_SNAPSHOT_KEY};
@@ -143,11 +143,11 @@ enum AtomicKind {
 }
 
 impl AtomicKind {
-    fn operation(self) -> SemaOperation {
+    fn operation(self) -> MatrixOperation {
         match self {
-            Self::Assert => SemaOperation::Assert,
-            Self::Mutate => SemaOperation::Mutate,
-            Self::Retract => SemaOperation::Retract,
+            Self::Assert => MatrixOperation::Assert,
+            Self::Mutate => MatrixOperation::Mutate,
+            Self::Retract => MatrixOperation::Retract,
         }
     }
 
@@ -164,7 +164,7 @@ trait AtomicWrite: Send + Sync {
     fn table(&self) -> TableName;
     fn key(&self) -> &RecordKey;
     fn prepare(&self, engine: &Engine) -> Result<PreparedAtomicWrite>;
-    fn materialize(&self, transaction: &::memory::WriteTransaction) -> ::memory::Result<()>;
+    fn materialize(&self, transaction: &::matrix::WriteTransaction) -> ::matrix::Result<()>;
 }
 
 struct TypedAtomicWrite<RecordValue> {
@@ -250,16 +250,16 @@ where
         })
     }
 
-    fn materialize(&self, transaction: &::memory::WriteTransaction) -> ::memory::Result<()> {
+    fn materialize(&self, transaction: &::matrix::WriteTransaction) -> ::matrix::Result<()> {
         match self.kind {
-            AtomicKind::Assert | AtomicKind::Mutate => self.table.memory_table().insert(
+            AtomicKind::Assert | AtomicKind::Mutate => self.table.matrix_table().insert(
                 transaction,
                 self.key.to_owned_string(),
                 self.record.as_ref().expect("record-bearing write"),
             ),
             AtomicKind::Retract => {
                 self.table
-                    .memory_table()
+                    .matrix_table()
                     .remove(transaction, self.key.to_owned_string())?;
                 Ok(())
             }
@@ -303,7 +303,7 @@ impl Engine {
         AtomicCommit::new()
     }
 
-    /// Preflight and materialize a heterogeneous group in one MEMORY transaction.
+    /// Preflight and materialize a heterogeneous group in one MATRIX transaction.
     /// Deltas are delivered only after that transaction commits.
     pub fn commit_atomic(&self, commit: AtomicCommit) -> Result<AtomicCommitReceipt> {
         let _write_guard = self.write_guard();

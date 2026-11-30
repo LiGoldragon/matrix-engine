@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use rkyv::api::high::HighDeserializer;
 use rkyv::bytecheck::CheckBytes;
@@ -617,7 +617,7 @@ impl RecursionMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuerySnapshot<RecordValue> {
-    operation: SemaOperation,
+    operation: MatrixOperation,
     table: TableName,
     database_marker: DatabaseMarker,
     records: Vec<RecordValue>,
@@ -625,7 +625,7 @@ pub struct QuerySnapshot<RecordValue> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentifiedQuerySnapshot<RecordValue> {
-    operation: SemaOperation,
+    operation: MatrixOperation,
     table: TableName,
     database_marker: DatabaseMarker,
     records: Vec<IdentifiedRecord<RecordValue>>,
@@ -633,7 +633,7 @@ pub struct IdentifiedQuerySnapshot<RecordValue> {
 
 impl<RecordValue> QuerySnapshot<RecordValue> {
     pub fn new(
-        operation: SemaOperation,
+        operation: MatrixOperation,
         table: TableName,
         database_marker: DatabaseMarker,
         records: Vec<RecordValue>,
@@ -646,7 +646,7 @@ impl<RecordValue> QuerySnapshot<RecordValue> {
         }
     }
 
-    pub fn operation(&self) -> SemaOperation {
+    pub fn operation(&self) -> MatrixOperation {
         self.operation
     }
 
@@ -669,7 +669,7 @@ impl<RecordValue> QuerySnapshot<RecordValue> {
 
 impl<RecordValue> IdentifiedQuerySnapshot<RecordValue> {
     pub fn new(
-        operation: SemaOperation,
+        operation: MatrixOperation,
         table: TableName,
         database_marker: DatabaseMarker,
         records: Vec<IdentifiedRecord<RecordValue>>,
@@ -682,7 +682,7 @@ impl<RecordValue> IdentifiedQuerySnapshot<RecordValue> {
         }
     }
 
-    pub fn operation(&self) -> SemaOperation {
+    pub fn operation(&self) -> MatrixOperation {
         self.operation
     }
 
@@ -709,7 +709,7 @@ impl<RecordValue> IdentifiedQuerySnapshot<RecordValue> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationReceipt {
-    operation: SemaOperation,
+    operation: MatrixOperation,
     table: TableName,
     database_marker: DatabaseMarker,
     record_count: usize,
@@ -717,7 +717,7 @@ pub struct ValidationReceipt {
 
 impl ValidationReceipt {
     pub fn new(
-        operation: SemaOperation,
+        operation: MatrixOperation,
         table: TableName,
         database_marker: DatabaseMarker,
         record_count: usize,
@@ -730,7 +730,7 @@ impl ValidationReceipt {
         }
     }
 
-    pub fn operation(&self) -> SemaOperation {
+    pub fn operation(&self) -> MatrixOperation {
         self.operation
     }
 
@@ -754,13 +754,13 @@ impl ValidationReceipt {
 /// The committed rows of one registered table, read inside one storage
 /// read transaction so the rows and the database marker agree.
 pub(crate) struct CommittedRows<'transaction, RecordValue> {
-    transaction: &'transaction ::memory::ReadTransaction,
+    transaction: &'transaction ::matrix::ReadTransaction,
     table: &'transaction TableReference<RecordValue>,
 }
 
 impl<'transaction, RecordValue> CommittedRows<'transaction, RecordValue> {
     pub(crate) fn new(
-        transaction: &'transaction ::memory::ReadTransaction,
+        transaction: &'transaction ::matrix::ReadTransaction,
         table: &'transaction TableReference<RecordValue>,
     ) -> Self {
         Self { transaction, table }
@@ -778,7 +778,7 @@ where
     fn all_rows(&self) -> crate::Result<Vec<RecordValue>> {
         Ok(self
             .table
-            .memory_table()
+            .matrix_table()
             .iter(self.transaction)?
             .into_iter()
             .map(|(_key, record)| record)
@@ -788,7 +788,7 @@ where
     fn by_key(&self, key: &RecordKey) -> crate::Result<Vec<RecordValue>> {
         Ok(self
             .table
-            .memory_table()
+            .matrix_table()
             .get(self.transaction, key.to_owned_string())?
             .into_iter()
             .collect())
@@ -797,7 +797,7 @@ where
     fn by_key_range(&self, range: &KeyRange) -> crate::Result<Vec<RecordValue>> {
         Ok(self
             .table
-            .memory_table()
+            .matrix_table()
             .iter(self.transaction)?
             .into_iter()
             .filter(|(key, _record)| range.contains(&RecordKey::new(key.clone())))

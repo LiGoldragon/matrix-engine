@@ -7,8 +7,8 @@ use crate::{
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("memory: {0}")]
-    Memory(::memory::Error),
+    #[error("matrix: {0}")]
+    Matrix(::matrix::Error),
 
     #[error(
         "engine storage layout {stored} does not match this build's layout {expected}; \
@@ -229,6 +229,19 @@ pub enum Error {
     #[error("deterministic open interruption at {fault:?}")]
     OpenInterrupted { fault: crate::OpenFault },
 
+    #[error(
+        "the legacy store at {path} is held by another writer, so it was not upgraded to the \
+         .matrix file; close that writer and open again"
+    )]
+    LegacyStoreHeld { path: std::path::PathBuf },
+
+    #[error("upgrading the legacy store failed at {step:?} on {path}: {source}")]
+    SuffixUpgradeIo {
+        path: std::path::PathBuf,
+        step: crate::SuffixUpgradeStep,
+        source: std::io::Error,
+    },
+
     #[error("a typed change cannot enter an engaged staged group: {table}")]
     StagedChangeUnsupported { table: String },
 
@@ -238,27 +251,27 @@ pub enum Error {
     )]
     UpgradePending {
         table: String,
-        predecessor: crate::MemoryVersion,
-        current: crate::MemoryVersion,
+        predecessor: crate::MatrixVersion,
+        current: crate::MatrixVersion,
     },
 
     #[error("table {table} declares no manifest edge from {predecessor}")]
     PredecessorUndeclared {
         table: String,
-        predecessor: crate::MemoryVersion,
+        predecessor: crate::MatrixVersion,
     },
 
     #[error("table {table} declares a backward manifest edge {predecessor} to {current}")]
     ManifestEdgeBackward {
         table: String,
-        predecessor: crate::MemoryVersion,
-        current: crate::MemoryVersion,
+        predecessor: crate::MatrixVersion,
+        current: crate::MatrixVersion,
     },
 
     #[error("table {table} declares {current} under a schema hash its descriptor does not carry")]
     ManifestEdgeMismatch {
         table: String,
-        current: crate::MemoryVersion,
+        current: crate::MatrixVersion,
     },
 
     #[error("deterministic upgrade interruption at {fault:?}")]
@@ -343,7 +356,7 @@ pub enum Error {
     SemaStagingPending,
 
     #[error(
-        "the store was upgraded from the sema format to the memory format, then refused: {refusal}"
+        "the store was upgraded from the sema format to the matrix format, then refused: {refusal}"
     )]
     RefusedAfterSemaConversion {
         conversion: crate::SemaConversion,
@@ -352,8 +365,20 @@ pub enum Error {
 }
 
 impl Error {
+    pub(crate) fn suffix_upgrade_io(
+        path: &std::path::Path,
+        step: crate::SuffixUpgradeStep,
+        source: std::io::Error,
+    ) -> Self {
+        Self::SuffixUpgradeIo {
+            path: path.to_owned(),
+            step,
+            source,
+        }
+    }
+
     /// The conversion an open made before it refused the store: the file is
-    /// a memory store now, whatever the open then refused.
+    /// a matrix store now, whatever the open then refused.
     pub fn sema_conversion(&self) -> Option<&crate::SemaConversion> {
         match self {
             Self::RefusedAfterSemaConversion { conversion, .. } => Some(conversion),
@@ -387,30 +412,30 @@ impl Error {
 
     /// Carry a typed engine error across the storage kernel's
     /// closure-scoped transaction boundary. The kernel rolls back the
-    /// transaction on `Err`; `From<::memory::Error>` unwraps the carried
+    /// transaction on `Err`; `From<::matrix::Error>` unwraps the carried
     /// engine error back out, so the typed failure survives the round
     /// trip end to end.
-    pub(crate) fn into_storage(self) -> ::memory::Error {
-        ::memory::Error::Io(std::io::Error::other(Carrier(self)))
+    pub(crate) fn into_storage(self) -> ::matrix::Error {
+        ::matrix::Error::Io(std::io::Error::other(Carrier(self)))
     }
 }
 
-impl From<::memory::Error> for Error {
-    fn from(error: ::memory::Error) -> Self {
+impl From<::matrix::Error> for Error {
+    fn from(error: ::matrix::Error) -> Self {
         match error {
-            ::memory::Error::Io(io) if io.get_ref().is_some_and(|inner| inner.is::<Carrier>()) => {
+            ::matrix::Error::Io(io) if io.get_ref().is_some_and(|inner| inner.is::<Carrier>()) => {
                 let inner = io.into_inner().expect("carrier presence was just checked");
                 inner
                     .downcast::<Carrier>()
                     .expect("carrier type was just checked")
                     .0
             }
-            other => Self::Memory(other),
+            other => Self::Matrix(other),
         }
     }
 }
 
-/// Wrapper smuggling a typed engine error through `::memory::Error::Io`
+/// Wrapper smuggling a typed engine error through `::matrix::Error::Io`
 /// so a failure inside a storage-kernel closure both rolls back the
 /// transaction and resurfaces as the original engine error.
 #[derive(Debug)]

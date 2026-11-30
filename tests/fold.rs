@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, Engine, EngineOpen, EngineRecord, FamilyDirectory, FamilyName, IdentifiedAssertion,
     IdentifiedQueryPlan, IdentifiedTableDescriptor, IdentifiedTableReference, Mutation, QueryPlan,
     RecordKey, Retraction, RowMaterializer, SchemaHash, SchemaVersion, TableDescriptor, TableName,
@@ -64,11 +64,11 @@ impl Families {
 }
 
 impl FamilyDirectory for Families {
-    fn materialize(&self, row: RowMaterializer<'_>) -> memory_engine::Result<()> {
+    fn materialize(&self, row: RowMaterializer<'_>) -> matrix_engine::Result<()> {
         match row.family().family().as_str() {
             "thought" => row.apply(self.thoughts),
             "tally" => row.apply_identified(self.tallies),
-            other => Err(memory_engine::Error::FamilyUnknown {
+            other => Err(matrix_engine::Error::FamilyUnknown {
                 family: other.to_owned(),
             }),
         }
@@ -87,7 +87,7 @@ impl Fixture {
     }
 
     fn database_path(&self, name: &str) -> PathBuf {
-        self.directory.path().join(format!("{name}.memory"))
+        self.directory.path().join(format!("{name}.matrix"))
     }
 
     fn open_versioned(&self, name: &str) -> Engine {
@@ -199,11 +199,11 @@ fn rebuild_clears_a_stale_row_the_log_retracted() {
     // the retracted row through the raw storage kernel. (No engine path
     // can do this — StorageReader is read-only.)
     {
-        const THOUGHTS: ::memory::Table<String, Thought> = ::memory::Table::new("thoughts");
-        let schema = ::memory::Schema {
+        const THOUGHTS: ::matrix::Table<String, Thought> = ::matrix::Table::new("thoughts");
+        let schema = ::matrix::Schema {
             version: SchemaVersion::new(1),
         };
-        let storage = ::memory::Memory::open_with_schema(&path, &schema).expect("kernel opens");
+        let storage = ::matrix::Matrix::open_with_schema(&path, &schema).expect("kernel opens");
         storage
             .write(|transaction| {
                 THOUGHTS.insert(
@@ -289,6 +289,6 @@ fn rebuild_requires_a_versioned_store() {
         .expect_err("unversioned store cannot rebuild");
     assert!(matches!(
         error,
-        memory_engine::Error::VersioningNotEnabled { .. }
+        matrix_engine::Error::VersioningNotEnabled { .. }
     ));
 }

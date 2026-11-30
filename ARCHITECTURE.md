@@ -1,12 +1,12 @@
-# memory-engine Architecture
+# matrix-engine Architecture
 
-`memory-engine` is the workspace's full typed database engine library. It
-sits between the `memory` storage kernel and state-bearing component
+`matrix-engine` is the workspace's full typed database engine library. It
+sits between the `matrix` storage kernel and state-bearing component
 daemons.
 
-`memory` opens redb files, validates format/schema, and reads/writes typed
-rkyv tables behind the component-facing `.memory` file type. `memory-engine`
-executes `signal-sema` database operations over registered record
+`matrix` opens redb files, validates format/schema, and reads/writes typed
+rkyv tables behind the component-facing `.matrix` file type. `matrix-engine`
+executes `signal-matrix` database operations over registered record
 families. Component daemons own actors, sockets, authorization, domain
 validation, and their own databases through `Engine`, not through raw
 redb calls.
@@ -16,14 +16,14 @@ redb calls.
 The durable direction below is psyche-stated; the constraints and
 sections that follow realize it.
 
-- `memory-engine` is the exclusive database-operation boundary for
+- `matrix-engine` is the exclusive database-operation boundary for
   state-bearing components: no component daemon makes direct redb calls,
   defines redb tables, runs redb transactions, or maintains its own
-  database commit ledger. [The Nexus vision](https://github.com/LiGoldragon/psyche-belief/blob/main/vision/nexus.md) supports Memory being reached through the engine; the cited source identifier `fosp` is unresolved. Memory-engine is
+  database commit ledger. [The Nexus vision](https://github.com/LiGoldragon/psyche-belief/blob/main/vision/nexus.md) supports Matrix being reached through the engine; the cited source identifier `fosp` is unresolved. Matrix-engine is
   the exclusive interface to the database; no component daemon may make
   direct redb calls.
 - The versioned operation log is the authoritative source of truth for
-  component Memory state, and the redb store is a rebuildable materialized
+  component Matrix state, and the redb store is a rebuildable materialized
   view folded from the log. The cited source identifier `iir4` is unresolved. Durable writes
   go through logged choke points; components receive a read-only
   `StorageReader` with no write affordance, so the log stays complete by
@@ -60,7 +60,7 @@ sections that follow realize it.
   admission half of the versioning library; `VersioningPolicy` names
   the store and schema identity. The admission interface is accepted
   direction; the concrete trait is not yet built.)
-- Splitting MEMORY out of the daemon into its own process is a
+- Splitting MATRIX out of the daemon into its own process is a
   distant-future consideration that applies only if a component's
   database must become much larger and independently available. It is
   not the current design — the engine is a per-plane library linked
@@ -69,22 +69,22 @@ sections that follow realize it.
 
 ## Constraints
 
-- `memory-engine` is a Rust library crate.
-- `memory-engine` does not ship a daemon binary.
-- `memory-engine` does not depend on Kameo.
-- `memory-engine` does not depend on tokio.
-- `memory-engine` does not depend on NOTA.
-- `memory-engine` does not depend on `signal-persona-*` contract crates.
-- `Engine` owns a `memory::Memory` handle.
-- `Engine` opens storage through `Memory::open_with_schema`.
+- `matrix-engine` is a Rust library crate.
+- `matrix-engine` does not ship a daemon binary.
+- `matrix-engine` does not depend on Kameo.
+- `matrix-engine` does not depend on tokio.
+- `matrix-engine` does not depend on NOTA.
+- `matrix-engine` does not depend on `signal-persona-*` contract crates.
+- `Engine` owns a `matrix::Matrix` handle.
+- `Engine` opens storage through `Matrix::open_with_schema`.
 - `Engine` is a single-owner handle. Snapshot allocation and prevalidation
   read transactions sit outside the write transaction, so concurrent
   callers on the same `Engine` can race the commit log. Component daemons
   must own each `Engine` from one actor and serialise all engine calls
   through that actor.
 - Consumers that still have unmigrated component-local tables use
-  `Engine::storage_reader()` rather than opening a second `memory::Memory`
-  handle to the same `.memory` file. The handoff is read-only:
+  `Engine::storage_reader()` rather than opening a second `matrix::Matrix`
+  handle to the same `.matrix` file. The handoff is read-only:
   `StorageReader` has no write affordance, so no durable write can
   bypass the commit log. Component crates do not depend on `redb`
   directly just to name the read-transaction type
@@ -126,9 +126,9 @@ sections that follow realize it.
   before that transaction: a conflicting identity or a family bound
   twice refuses the open with the store left unstamped; a stored
   predecessor definition the declaration names is left for
-  `MemoryUpgrades::upgrade_table` to upgrade. `OpenFault` interrupts the transaction for crash witnesses.
+  `MatrixUpgrades::upgrade_table` to upgrade. `OpenFault` interrupts the transaction for crash witnesses.
   The storage kernel's own header and schema-version stamp (`__memory_meta`,
-  written by `memory::Memory::open_with_schema`) is a separate, earlier
+  written by `matrix::Matrix::open_with_schema`) is a separate, earlier
   kernel transaction.
 - `Engine` registers record families before executing database operations.
 - Registration declares typed family identity: every `TableDescriptor` /
@@ -172,7 +172,7 @@ sections that follow realize it.
   so the freed pages — the record's bytes — are reclaimed and overwritten by
   later commits, and a retracted record becomes unrecoverable from the file.
   Callers that might need a removed record back must capture it before
-  retracting. See `memory` ARCHITECTURE §"Deletion durability".
+  retracting. See `matrix` ARCHITECTURE §"Deletion durability".
 - `Engine::commit` takes the engine-native `CommitRequest<RecordValue>`
   whose non-empty `Vec<WriteOperation<RecordValue>>` is the atomic unit
   for one registered table. Atomicity is **structural** — the commit's
@@ -192,21 +192,21 @@ sections that follow realize it.
   family without mutating storage.
 - `ReadPlan` owns query-algebra vocabulary for `Match`, `Subscribe`, and
   `Validate` engine operations.
-- `Constrain`, `Project`, `Aggregate`, `Infer`, and `Recurse` are memory-engine
+- `Constrain`, `Project`, `Aggregate`, `Infer`, and `Recurse` are matrix-engine
   read-plan operators, not public contract roots.
-- The `signal_sema::SemaOperation` set is closed at six operations:
+- The `signal_matrix::MatrixOperation` set is closed at six operations:
   `Assert`, `Mutate`, `Retract`, `Match`, `Subscribe`, and `Validate`.
   `Atomic` is not an operation; multi-operation atomicity is structural.
 - Schema/catalog operations are catalog data under the six operations, not a
   separate `Structure` operation.
-- The Memory classification vocabulary stays internal to engine execution
+- The Matrix classification vocabulary stays internal to engine execution
   and observation, off the public contract wire. The six words (`Assert`,
   `Mutate`, `Retract`, `Match`, `Subscribe`, `Validate`) are how the
   engine classifies an operation internally; a component's public
-  contract roots are domain verbs, and the daemon derives the Memory class
+  contract roots are domain verbs, and the daemon derives the Matrix class
   from the dispatched request. These words must not appear as
   request-root tags, as an `AuthorizedSignalVerb` enum, or as a
-  payloadless `SemaObservation` event in any signal or meta-signal
+  payloadless `MatrixObservation` event in any signal or meta-signal
   contract. Legacy contracts that still carry the classification on the
   wire need a cleanup pass. The cited source identifier `7l7l` is unresolved.
 - Unsupported read-plan operators return typed `UnsupportedReadPlan` errors
@@ -233,7 +233,7 @@ sections that follow realize it.
   `EngineOpen` path does not emit payload-bearing version entries.
 - `VersioningPolicy` persists one finite retention budget and one recovery topology on first open. The default is a conservative 4,096 raw entries; components choose a typed finite override. A local-checkpoint topology creates no mirror outbox rows, and refuses compaction over unshipped outbox rows only when a durable mirror head was recorded — evidence of a real replay consumer. Outbox rows present with no head ever recorded are vestige of pre-topology engine generations that wrote the outbox unconditionally; local-checkpoint compaction trims them with the covered history rather than blocking on them (v0.11.1). A mirror topology writes every outbox row transactionally and rejects local-checkpoint compaction; it compacts only through a durable server acknowledgement. Later opens reject a policy that differs from the persisted topology or budget.
 - Multi-table derived-history retraction uses the engine-owned compaction boundary: it persists the complete typed staged plan before any row changes, atomically applies all planned rows and their version/outbox effects, then survives restart through verified checkpoint publication and configured history-floor advancement. Components register their family directory and resolve a pending intent during open before serving.
-- The versioned log is stored in the same `.memory` file as table state.
+- The versioned log is stored in the same `.matrix` file as table state.
   A successful write inserts the table mutation, the metadata
   `CommitLogEntry`, and the payload-bearing `VersionedCommitLogEntry` in
   one storage-kernel write transaction.
@@ -255,7 +255,7 @@ sections that follow realize it.
   range reads over commit sequence, not whole-log materialization followed
   by an in-memory filter; checkpoint, rebuild, and mirror outbox tails use
   the same range-read shape. Network transport, remote acknowledgement
-  policy, and server-side retention are not part of `memory-engine`.
+  policy, and server-side retention are not part of `matrix-engine`.
 - `Engine::replay_versioned(VersionedReplay)` folds versioned log
   entries into a registered family, dispatching each operation on
   family identity. A table renamed between log and replay (same family,
@@ -308,36 +308,36 @@ sections that follow realize it.
 
 ```mermaid
 flowchart TD
-    signal_sema["signal-sema<br/>SemaOperation"]
-    memory["memory<br/>storage kernel"]
-    engine["memory-engine<br/>database operation execution"]
+    signal_matrix["signal-matrix<br/>MatrixOperation"]
+    matrix["matrix<br/>storage kernel"]
+    engine["matrix-engine<br/>database operation execution"]
     component["component daemon<br/>Kameo actor tree"]
-    database["component.memory"]
+    database["component.matrix"]
 
-    engine --> memory
-    engine --> signal_sema
+    engine --> matrix
+    engine --> signal_matrix
     component --> engine
-    memory --> database
+    matrix --> database
 ```
 
-`memory-engine` deliberately knows nothing about Persona routing,
+`matrix-engine` deliberately knows nothing about Persona routing,
 terminal delivery, auth sockets, or human text. Those are component
 responsibilities.
 
-## Memory short header — symmetric with the wire side
+## Matrix short header — symmetric with the wire side
 
 Short headers are universal across both surfaces: the wire (signal)
-and the engine (memory). Just as the signal side carries an 8-enum
-64-bit short header per message, every memory-engine operation —
+and the engine (matrix). Just as the signal side carries an 8-enum
+64-bit short header per message, every matrix-engine operation —
 executor dispatch, read-plan lowering, command dispatch, and database
 reads/writes — carries the same 8-enum 64-bit short-header structure,
-with a memory-specific root and sub-enum vocabulary rather than the
-signal verbs. The two headers (signal-header and memory-header) use the
+with a matrix-specific root and sub-enum vocabulary rather than the
+signal verbs. The two headers (signal-header and matrix-header) use the
 same macro machinery but route to different paths. Tap-anywhere
-observability therefore extends to memory-side operations identically to
+observability therefore extends to matrix-side operations identically to
 the signal side: a tap can read the header at any engine operation
 without decoding the payload. The cited source identifier `duis` is unresolved. (Accepted direction;
-the memory-header type is not yet emitted.)
+the matrix-header type is not yet emitted.)
 
 ## Current Surface
 
@@ -430,7 +430,7 @@ nodes for future constrain/project/aggregate/infer/recurse execution,
 typed rkyv values, commit-log cursor, bounded log replay, optional
 payload-bearing version replay, table introspection, best-effort
 post-commit subscription delivery for write operations, and durable
-storage through `memory`.
+storage through `matrix`.
 
 For ethos contracts that need engine-assigned numeric record identity, a
 component registers an identified family instead of deriving identity from
@@ -456,13 +456,13 @@ Component daemons do not keep a parallel ledger.
 
 ## Memorable — typed change and typed upgrade
 
-`src/memory/` carries the memory kind's two capabilities over a stored
+`src/matrix/` carries the matrix kind's two capabilities over a stored
 record type.
 
 **Typed change.** A record type implementing `Memorable` owns its
 `Change` and its `Refusal`: `change(current: Option<&Self>, &Change)`
 answers `Decision::Ready(successor)` or `Decision::Refused(reason)`,
-purely. `MemoryChanges::change(MemoryChange)` on `Engine` admits,
+purely. `MatrixChanges::change(MatrixChange)` on `Engine` admits,
 reads, lets the record decide, and commits; it answers one of three
 branches:
 
@@ -472,7 +472,7 @@ branches:
   change identity in `__memory_engine_change_receipts` in the same write
   transaction as the row, the log entries and the counters, so a
   receipt exists exactly when the change is durable.
-  `MemoryChanges::change_receipt(identity)` resolves an uncertain
+  `MatrixChanges::change_receipt(identity)` resolves an uncertain
   outcome without replaying; a change resent under a committed
   identity answers its recorded receipt and is not applied again.
 - `ChangeOutcome::Refused(Record::Refusal)` — the record's own typed
@@ -488,7 +488,7 @@ the counters: it is not folded from the versioned log, so a rebuild or
 checkpoint import does not restore it.
 
 **Typed upgrade.** A record definition declares its manifest version
-and per-family schema hash through `MemoryDefinition`. A definition
+and per-family schema hash through `MatrixDefinition`. A definition
 that names a pinned predecessor implements `UpgradeFrom<Predecessor>`:
 the authored, fallible conversion that is the very edit the type needs,
 answering `Decision::Ready(Self)` or `Decision::Refused(typed reason)`.
@@ -497,7 +497,7 @@ answering `Decision::Ready(Self)` or `Decision::Refused(typed reason)`.
 the old and new schema hashes. A hash identifies a physical layout; it
 does not stand in for the authored version or conversion.
 
-`MemoryUpgrades::upgrade_table::<Predecessor, Current>(descriptor)`
+`MatrixUpgrades::upgrade_table::<Predecessor, Current>(descriptor)`
 upgrades eagerly, whole family, at registration time:
 
 - **Admission**: the edge must be declared, forward (no downgrade is
@@ -661,10 +661,49 @@ correct in a layout-4 store (the bump was additive); only the missing
 derived slots are rebuilt. `rebuild_from_log` is the full materialized-
 view rebuild and still requires a directory and a registered inventory.
 
+## Upgrading a `.memory` store into `.matrix`
+
+Before the rename, the file ending of a component's store was `.memory`.
+`Engine::open` on a path ending `.matrix` (`LegacyStore::beside`) fences
+the file of the same stem ending `.memory`, if present, then upgrades it
+into place if the `.matrix` file does not exist:
+
+```text
+open .matrix path
+  legacy = same stem, ending .memory
+  fence:  open legacy read-only, flock LOCK_EX|LOCK_NB   (held until the engine drops)
+          held elsewhere -> Error::LegacyStoreHeld, nothing copied
+  matrix path exists?  yes -> open it; the legacy file is not read again
+                       no  -> remove a stale <path>.upgrading
+                              copy legacy bytes -> <path>.upgrading, fsync
+                                (fault: AfterUpgradeCopied)
+                              rename onto <path>, fsync the directory
+                                (fault: AfterUpgradeRenamed)
+                              open the store; receipt = Engine::suffix_upgrade()
+```
+
+The lock is the one an old writer honours. memory-engine opens a store
+through redb 4.3, whose exclusive-writer open takes its byte-range locks
+only after `lock_legacy_file`, which calls `File::try_lock`, std's
+`flock(LOCK_EX | LOCK_NB)`, on the whole file and refuses the open
+(`DatabaseAlreadyOpen`) when it is held; older redb takes that `flock`
+alone. The fence takes the same call through a read-only handle, so no
+old writer opens the legacy file while the matrix engine serves.
+`tests/suffix_upgrade.rs` proves it against memory-engine itself, linked
+as the dev-dependency `legacy-memory-engine`.
+
+The legacy file is opened only read-only (without moving its access time
+where the platform allows): its bytes, permissions and times stay as they
+were. The copy takes its permissions. The rename is atomic, so no
+partial `.matrix` file is ever visible; the receipt (`SuffixUpgrade`) says
+what was copied. A path not ending `.matrix` opens as given and fences
+nothing. An invalid `.matrix` file is refused: there is no fallback to the
+`.memory` file.
+
 ## Converting a sema-engine store
 
-Before the rename to Memory, this engine was sema-engine and its kernel
-was sema. A store sema-engine 0.15 wrote (storage layout 7) holds the
+Before it was named matrix-engine this engine was sema-engine, then
+memory-engine, and its kernel was sema, then memory. A store sema-engine 0.15 wrote (storage layout 7) holds the
 same rows this engine reads, with two differences: its tables are named
 `__sema_engine_*` (and the kernel's `__sema_meta`, `__sema_headers`), and
 five content hashes — store schema hash, versioned entry digest,
@@ -679,7 +718,7 @@ labels (entry digests and links, checkpoint, segment and view digests,
 checkpoint schema hashes), so a damaged store is refused, not re-signed.
 It then computes, in memory:
 
-- each entry's store schema hash in memory form — a store schema hash
+- each entry's store schema hash in matrix form — a store schema hash
   is not reversible, so the entry's family list is found by matching
   the sema hash of each list the store holds (its catalog and each
   checkpoint's inventory); an entry no list derives is refused with
@@ -787,14 +826,14 @@ durable, monotonic, and per-database.
 `signal-version-handover`'s `Mirror` operation carries an unspecified
 raw payload (raw bytes plus a `RecordKind` discriminant). When a
 component daemon receives a mirrored write during the handover window
-those raw bytes do **not** enter the memory-engine-managed typed tables
+those raw bytes do **not** enter the matrix-engine-managed typed tables
 directly. The receiver persists them in a **separate raw-payload
 container** outside the typed database — the engine's typed tables
 only ever accept records produced by `version-projection`'s
 reverse-projection step.
 
 This keeps the typed database invariant intact: every record in
-memory-engine's tables has gone through a typed shape known to the
+matrix-engine's tables has gone through a typed shape known to the
 receiver's signal-X library. Un-incorporated handover bytes live
 beside the typed database, never inside it. Non-representable
 payloads become typed `Divergence` operations on the handover wire,
@@ -825,18 +864,18 @@ production handover.
 
 **Status:** integrated into the brilliant macro library pattern per `reports/designer/326-v13-spirit-complete-schema-vision.md §3` (schemas as macro-pattern instance).
 
-**Role:** this crate is the typed database engine. It owns the `Engine` handle, the typed-table machinery, the `CommitSequence` high-water-mark contract, and the redb storage adapter. Per-component daemons consume this crate by declaring their storage types in a dedicated per-component schema document — the `memory.schema` document kind (existing usage: `orchestrate/schema/memory.schema`, `spirit/schema/memory.schema`, each generated into `src/schema/memory.rs`) — from which the macro emits the redb table descriptors that bind those storage types into `Engine`.
+**Role:** this crate is the typed database engine. It owns the `Engine` handle, the typed-table machinery, the `CommitSequence` high-water-mark contract, and the redb storage adapter. Per-component daemons consume this crate by declaring their storage types in a dedicated per-component schema document — the `matrix.schema` document kind (existing usage: `orchestrate/schema/matrix.schema`, `spirit/schema/matrix.schema`, each generated into `src/schema/matrix.rs`) — from which the macro emits the redb table descriptors that bind those storage types into `Engine`.
 
-**Integration target:** typed database engine; the macro emits memory-engine
+**Integration target:** typed database engine; the macro emits matrix-engine
 table descriptors from the storage-type declarations in a component's
-`memory.schema` document. Each declaration names one stored record type together
+`matrix.schema` document. Each declaration names one stored record type together
 with the parts this engine consumes from it — its record type, its key or
 identity style, and its indices and projections. The macro lowers these into
 `TableDescriptor` or `IdentifiedTableDescriptor` constants the component daemon
 registers with its `Engine` at startup. Every descriptor is generated from a
 declaration: no daemon hand-constructs a descriptor.
 
-The `memory.schema` document kind is the settled declaration surface; the
+The `matrix.schema` document kind is the settled declaration surface; the
 schema-language architecture records it as a distinct document kind whose file
 kind fixes the storage-declaration root type (see that repository's "Schema
 document kinds"). It supersedes two earlier framings of the same vision: the
@@ -851,7 +890,7 @@ consumes from a declaration without depending on their surface form.
 generated-descriptor chain used as its stored-record identity basis has been
 retired from schema-language along with the families construct. The successor
 identity basis for stored records is not yet chosen; it is pending the same
-`memory.schema` document-kind design session. Schema-language's per-declaration
+`matrix.schema` document-kind design session. Schema-language's per-declaration
 nominal-identifier and core-hash machinery is the available foundation and the
 candidate basis, but the binding — how a stored record's identity derives from
 it — is undesigned here and reserved for that session. That is the target; as
@@ -864,7 +903,7 @@ production migration hand-construct their `TableDefinition` declarations. The
 macro-pattern upgrade — named `schema-engine` here before that repo was
 renamed `ethos-engine` on 2026-07-27 (S1R entry 7) — replaces those
 hand-written declarations with macro-emitted descriptors derived from the
-component's `memory.schema` document, and the surviving hand-written paths are
+component's `matrix.schema` document, and the surviving hand-written paths are
 drift to be eliminated as each component converts.
 
 **References:**

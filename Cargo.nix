@@ -39,7 +39,7 @@ rec {
   #
 
   rootCrate = rec {
-    packageId = "memory-engine";
+    packageId = "matrix-engine";
 
     # Use this attribute to refer to the derivation building your root crate package.
     # You can override the features with rootCrate.build.override { features = [ "default" "feature1" ... ]; }.
@@ -55,10 +55,10 @@ rec {
   # You can override the features with
   # workspaceMembers."${crateName}".build.override { features = [ "default" "feature1" ... ]; }.
   workspaceMembers = {
-    "memory-engine" = rec {
-      packageId = "memory-engine";
+    "matrix-engine" = rec {
+      packageId = "matrix-engine";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "memory-engine";
+        packageId = "matrix-engine";
       };
 
       # Debug support which might change between releases.
@@ -692,6 +692,78 @@ rec {
         };
         resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" ];
       };
+      "matrix" = rec {
+        crateName = "matrix";
+        version = "0.2.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/matrix.git";
+          rev = "403422674d4dfe6e1f5a20a5b1f327dd3ea53535";
+          sha256 = "1gp4ywsgd5q415symigbg290imbm1lwcdlv20r5ljiyzjfb73624";
+        };
+        dependencies = [
+          {
+            name = "redb";
+            packageId = "redb";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+        ];
+
+      };
+      "matrix-engine" = rec {
+        crateName = "matrix-engine";
+        version = "0.20.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
+        libName = "matrix_engine";
+        dependencies = [
+          {
+            name = "blake3";
+            packageId = "blake3";
+          }
+          {
+            name = "matrix";
+            packageId = "matrix";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal-matrix";
+            packageId = "signal-matrix";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "memory-engine";
+            packageId = "memory-engine";
+            rename = "legacy-memory-engine";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+        ];
+
+      };
       "memory" = rec {
         crateName = "memory";
         version = "0.2.0";
@@ -724,7 +796,12 @@ rec {
         crateName = "memory-engine";
         version = "0.20.0";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/memory-engine.git";
+          rev = "32610884907461dc58c6c143f6f9fec0f13695fc";
+          sha256 = "19dknfksxr4610qanc29dmg0m721033lxa4ydq9xqga2c3m0znkf";
+        };
         libName = "memory_engine";
         dependencies = [
           {
@@ -749,12 +826,6 @@ rec {
           {
             name = "thiserror";
             packageId = "thiserror";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "tempfile";
-            packageId = "tempfile";
           }
         ];
 
@@ -1281,6 +1352,33 @@ rec {
           "default" = [ "std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" ];
+      };
+      "signal-matrix" = rec {
+        crateName = "signal-matrix";
+        version = "0.2.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/signal-matrix.git";
+          rev = "70093dda1bba78aea3c0dc09e1096290beac66ce";
+          sha256 = "1yy3xdxg9jlyadsqsklmn3qy7m1xvngzbv648x2p48kqcfn10j25";
+        };
+        libName = "signal_matrix";
+        dependencies = [
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+        ];
+        features = {
+          "nota-text" = [ "dep:nota" ];
+        };
       };
       "signal-sema" = rec {
         crateName = "signal-sema";

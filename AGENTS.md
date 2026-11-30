@@ -1,9 +1,9 @@
-# memory-engine — Agent Instructions
+# matrix-engine — Agent Instructions
 
 This repository is the workspace's full database engine library. It is
 not a daemon, not an actor runtime, and not a command-line tool. Runtime
 components hold an `Engine` inside their own actors when they need
-Memory database-operation execution.
+Matrix database-operation execution.
 
 ## Required Local Reading
 
@@ -15,15 +15,16 @@ Memory database-operation execution.
 - Keep this crate library-only. Do not add `src/main.rs`, daemon
   sockets, Kameo actors, tokio runtimes, NOTA parsing, or
   `signal-persona-*` dependencies.
-- `Engine` composes `memory::Memory`; it does not replace the storage
+- `Engine` composes `matrix::Matrix`; it does not replace the storage
   kernel and does not expose raw redb access.
 - Component daemons consume this crate instead of opening redb directly.
-  redb belongs behind `memory`; component-facing database files use
-  `.memory`.
-- Memory operations enter through `signal-sema` vocabulary. Component
+  redb belongs behind `matrix`; component-facing database files use
+  `.matrix`; an open upgrades the `.memory` file beside a missing
+  `.matrix` one (`UPGRADES.md`).
+- Matrix operations enter through `signal-matrix` vocabulary. Component
   contracts own their domain-specific public operations and the daemon
   lowers them into engine calls.
-- Prefer improving `memory-engine` when ethos-derived components expose a
+- Prefer improving `matrix-engine` when ethos-derived components expose a
   reusable storage need. Do not force every component to hand-roll the
   same compatibility shim around a mismatched current API.
 - Human text projection belongs at component CLI boundaries, not here.

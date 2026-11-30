@@ -1,6 +1,6 @@
 use crate::non_empty::NonEmpty;
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use crate::{Catalog, CommitSequence, RecordKey, SnapshotIdentifier, TableName, TableReference};
 
@@ -275,14 +275,14 @@ impl From<&Catalog> for StoreSchemaHash {
                     )
                 })
                 .collect(),
-            DigestNamespace::Memory,
+            DigestNamespace::Matrix,
         )
     }
 }
 
 impl From<&[FamilyIdentity]> for StoreSchemaHash {
     fn from(families: &[FamilyIdentity]) -> Self {
-        Self::of_families(families, DigestNamespace::Memory)
+        Self::of_families(families, DigestNamespace::Matrix)
     }
 }
 
@@ -365,48 +365,48 @@ impl std::fmt::Display for FamilyIdentity {
 
 /// The labels mixed into the engine's five content hashes: the store
 /// schema hash, the versioned entry digest, the checkpoint segment
-/// digest, the checkpoint digest and the view digest. `Memory` is the
+/// digest, the checkpoint digest and the view digest. `Matrix` is the
 /// format this engine writes; `Sema` is the format sema-engine wrote,
 /// read only to verify a store before [`crate::LegacySemaStore`]
 /// converts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DigestNamespace {
-    Memory,
+    Matrix,
     Sema,
 }
 
 impl DigestNamespace {
     pub(crate) const fn store_schema_hash(self) -> &'static [u8] {
         match self {
-            Self::Memory => b"memory-engine-store-schema-hash-v1",
+            Self::Matrix => b"memory-engine-store-schema-hash-v1",
             Self::Sema => b"sema-engine-store-schema-hash-v1",
         }
     }
 
     pub(crate) const fn versioned_entry(self) -> &'static [u8] {
         match self {
-            Self::Memory => b"memory-engine-versioned-commit-log-entry-v2",
+            Self::Matrix => b"memory-engine-versioned-commit-log-entry-v2",
             Self::Sema => b"sema-engine-versioned-commit-log-entry-v2",
         }
     }
 
     pub(crate) const fn checkpoint_segment(self) -> &'static [u8] {
         match self {
-            Self::Memory => b"memory-engine-checkpoint-segment-v1",
+            Self::Matrix => b"memory-engine-checkpoint-segment-v1",
             Self::Sema => b"sema-engine-checkpoint-segment-v1",
         }
     }
 
     pub(crate) const fn checkpoint(self) -> &'static [u8] {
         match self {
-            Self::Memory => b"memory-engine-checkpoint-v1",
+            Self::Matrix => b"memory-engine-checkpoint-v1",
             Self::Sema => b"sema-engine-checkpoint-v1",
         }
     }
 
     pub(crate) const fn view(self) -> &'static [u8] {
         match self {
-            Self::Memory => b"memory-engine-view-digest-v1",
+            Self::Matrix => b"memory-engine-view-digest-v1",
             Self::Sema => b"sema-engine-view-digest-v1",
         }
     }
@@ -523,7 +523,7 @@ impl VersionedPayload {
 
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
 pub struct VersionedLogOperation {
-    operation: SemaOperation,
+    operation: MatrixOperation,
     family: FamilyIdentity,
     key: Option<RecordKey>,
     payload: VersionedPayload,
@@ -531,7 +531,7 @@ pub struct VersionedLogOperation {
 
 impl VersionedLogOperation {
     pub fn new(
-        operation: SemaOperation,
+        operation: MatrixOperation,
         family: FamilyIdentity,
         key: Option<RecordKey>,
         payload: VersionedPayload,
@@ -544,7 +544,7 @@ impl VersionedLogOperation {
         }
     }
 
-    pub fn operation(&self) -> SemaOperation {
+    pub fn operation(&self) -> MatrixOperation {
         self.operation
     }
 
@@ -603,7 +603,7 @@ impl VersionedCommitLogEntry {
         operations: NonEmpty<VersionedLogOperation>,
     ) -> Self {
         let entry_digest = EntryDigest::from_entry_fields(
-            DigestNamespace::Memory,
+            DigestNamespace::Matrix,
             &store_name,
             schema_hash,
             commit_sequence,

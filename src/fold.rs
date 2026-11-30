@@ -13,7 +13,7 @@ use rkyv::validation::Validator;
 use rkyv::validation::archive::ArchiveValidator;
 use rkyv::validation::shared::SharedValidator;
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use crate::versioning::DigestNamespace;
 use crate::{
@@ -228,7 +228,7 @@ impl CanonicalView {
         let mut previous = origin.predecessor();
         for entry in entries {
             let recomputed = EntryDigest::from_entry_fields(
-                DigestNamespace::Memory,
+                DigestNamespace::Matrix,
                 entry.store_name(),
                 entry.schema_hash(),
                 entry.commit_sequence(),
@@ -273,7 +273,7 @@ impl CanonicalView {
         let key = ViewKey::new(operation.family(), &record_key);
         self.touched.insert(key.clone());
         match operation.operation() {
-            SemaOperation::Assert | SemaOperation::Mutate => {
+            MatrixOperation::Assert | MatrixOperation::Mutate => {
                 let Some(bytes) = operation.payload().bytes() else {
                     return Err(Error::ReplayTombstonePayload {
                         table: operation.family().table_name().to_owned(),
@@ -281,7 +281,7 @@ impl CanonicalView {
                 };
                 self.rows.insert(key, bytes.to_vec());
             }
-            SemaOperation::Retract => {
+            MatrixOperation::Retract => {
                 self.rows.remove(&key);
             }
             other => {
@@ -294,7 +294,7 @@ impl CanonicalView {
     }
 
     pub(crate) fn digest(&self) -> ViewDigest {
-        self.digest_in(DigestNamespace::Memory)
+        self.digest_in(DigestNamespace::Matrix)
     }
 
     pub(crate) fn digest_in(&self, namespace: DigestNamespace) -> ViewDigest {
@@ -461,12 +461,12 @@ pub trait FamilyDirectory {
 /// payload) or remove (tombstone), into the row's own family table —
 /// no general write authority escapes the engine's choke points.
 pub struct RowMaterializer<'transaction> {
-    transaction: &'transaction ::memory::WriteTransaction,
+    transaction: &'transaction ::matrix::WriteTransaction,
     row: ViewRow,
 }
 
 impl<'transaction> RowMaterializer<'transaction> {
-    pub(crate) fn new(transaction: &'transaction ::memory::WriteTransaction, row: ViewRow) -> Self {
+    pub(crate) fn new(transaction: &'transaction ::matrix::WriteTransaction, row: ViewRow) -> Self {
         Self { transaction, row }
     }
 
@@ -501,11 +501,11 @@ impl<'transaction> RowMaterializer<'transaction> {
             VersionedPayload::Record { bytes } => {
                 let record = Self::decode::<RecordValue>(bytes, table.name().as_str())?;
                 table
-                    .memory_table()
+                    .matrix_table()
                     .insert(self.transaction, key.clone(), &record)?;
             }
             VersionedPayload::Tombstone => {
-                table.memory_table().remove(self.transaction, key.clone())?;
+                table.matrix_table().remove(self.transaction, key.clone())?;
             }
         }
         Ok(())
@@ -539,12 +539,12 @@ impl<'transaction> RowMaterializer<'transaction> {
             VersionedPayload::Record { bytes } => {
                 let record = Self::decode::<RecordValue>(bytes, table.name().as_str())?;
                 table
-                    .memory_table()
+                    .matrix_table()
                     .insert(self.transaction, identifier.value(), &record)?;
             }
             VersionedPayload::Tombstone => {
                 table
-                    .memory_table()
+                    .matrix_table()
                     .remove(self.transaction, identifier.value())?;
             }
         }

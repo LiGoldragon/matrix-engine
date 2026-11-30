@@ -7,23 +7,23 @@
 
 use std::path::PathBuf;
 
-use memory_engine::{
-    Decision, Engine, EngineOpen, EngineRecord, Error, FamilyName, MemoryDefinition,
-    MemoryUpgrades, MemoryVersion, OpenFault, RecordKey, SchemaHash, SchemaVersion,
+use matrix_engine::{
+    Decision, Engine, EngineOpen, EngineRecord, Error, FamilyName, MatrixDefinition,
+    MatrixUpgrades, MatrixVersion, OpenFault, RecordKey, SchemaHash, SchemaVersion,
     TableDescriptor, TableName, TableRegistration, UpgradeFrom, UpgradeOutcome, VersionedStoreName,
     VersioningPolicy,
 };
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use tempfile::TempDir;
 
-const COUNTERS: ::memory::Table<&'static str, u64> =
-    ::memory::Table::new("__memory_engine_counters");
+const COUNTERS: ::matrix::Table<&'static str, u64> =
+    ::matrix::Table::new("__memory_engine_counters");
 const LAYOUT_KEY: &str = "engine_storage_layout";
-const POLICY: ::memory::Table<&'static str, VersioningPolicy> =
-    ::memory::Table::new("__memory_engine_versioning_policy");
+const POLICY: ::matrix::Table<&'static str, VersioningPolicy> =
+    ::matrix::Table::new("__memory_engine_versioning_policy");
 const POLICY_KEY: &str = "configured";
-const CATALOG: ::memory::Table<&'static str, TableRegistration> =
-    ::memory::Table::new("__memory_engine_catalog");
+const CATALOG: ::matrix::Table<&'static str, TableRegistration> =
+    ::matrix::Table::new("__memory_engine_catalog");
 const DOCUMENTED_LAYOUT: u64 = 7;
 
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
@@ -38,9 +38,9 @@ impl EngineRecord for Note {
     }
 }
 
-impl MemoryDefinition for Note {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+impl MatrixDefinition for Note {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(1)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -55,9 +55,9 @@ struct NoteV2 {
     key: String,
 }
 
-impl MemoryDefinition for NoteV2 {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+impl MatrixDefinition for NoteV2 {
+    fn matrix_version() -> MatrixVersion {
+        MatrixVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -93,7 +93,7 @@ impl Store {
     }
 
     fn path(&self) -> PathBuf {
-        self.directory.path().join("open.memory")
+        self.directory.path().join("open.matrix")
     }
 
     fn policy(&self) -> VersioningPolicy {
@@ -121,9 +121,9 @@ impl Store {
     }
 
     fn stamped(&self) -> Stamped {
-        let kernel = ::memory::Memory::open_with_schema(
+        let kernel = ::matrix::Matrix::open_with_schema(
             &self.path(),
-            &::memory::Schema {
+            &::matrix::Schema {
                 version: SchemaVersion::new(1),
             },
         )

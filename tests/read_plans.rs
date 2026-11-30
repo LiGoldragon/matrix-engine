@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, Engine, EngineOpen, EngineRecord, Error, FamilyName, KeyRange, QueryPlan,
     ReadOperator, RecordKey, RecordPredicate, SchemaHash, SchemaVersion, SinkError,
     SubscriptionEvent, SubscriptionSink, TableDescriptor, TableName, TableReference,
@@ -66,7 +66,7 @@ impl Store {
     fn open(versioned: bool) -> Self {
         let directory = tempfile::tempdir().expect("temp dir");
         let mut open =
-            EngineOpen::new(directory.path().join("reads.memory"), SchemaVersion::new(1));
+            EngineOpen::new(directory.path().join("reads.matrix"), SchemaVersion::new(1));
         if versioned {
             open = open.with_versioning(VersioningPolicy::new(VersionedStoreName::new("reads")));
         }

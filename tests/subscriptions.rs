@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, CommitRequest, CommitSequence, DeltaKind, Engine, EngineOpen, EngineRecord, Error,
     FamilyName, Mutation, QueryPlan, RecordKey, Retraction, SchemaHash, SchemaVersion,
     SequenceRange, SinkError, SnapshotIdentifier, SubscriptionDeliveryMode, SubscriptionEvent,
@@ -47,7 +47,7 @@ impl SubscriptionFixture {
     }
 
     fn database_path(&self) -> PathBuf {
-        self.directory.path().join("engine.memory")
+        self.directory.path().join("engine.matrix")
     }
 
     fn open_engine(&self) -> Engine {
@@ -171,7 +171,7 @@ struct BlockingDeltaSink {
 
 struct EstablishmentRaceSink {
     engine: Arc<Engine>,
-    table: memory_engine::TableReference<SubscribedRecord>,
+    table: matrix_engine::TableReference<SubscribedRecord>,
     started: Sender<()>,
     started_receiver: Mutex<Receiver<()>>,
     completed: Arc<AtomicBool>,

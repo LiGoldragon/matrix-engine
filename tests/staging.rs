@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, DeltaKind, Engine, EngineOpen, EngineRecord, Error, FamilyDirectory, FamilyName,
     IdentifiedAssertion, IdentifiedQueryPlan, IdentifiedTableDescriptor, IdentifiedTableReference,
     Mutation, QueryPlan, RecordKey, Retraction, RowMaterializer, SchemaHash, SchemaVersion,
@@ -58,7 +58,7 @@ struct Families {
 }
 
 impl FamilyDirectory for Families {
-    fn materialize(&self, row: RowMaterializer<'_>) -> memory_engine::Result<()> {
+    fn materialize(&self, row: RowMaterializer<'_>) -> matrix_engine::Result<()> {
         match row.family().family().as_str() {
             "thought" => row.apply(self.thoughts),
             "tally" => row.apply_identified(self.tallies),
@@ -68,7 +68,7 @@ impl FamilyDirectory for Families {
         }
     }
 
-    fn announce(&self, delta: memory_engine::DeltaAnnouncer<'_>) -> memory_engine::Result<()> {
+    fn announce(&self, delta: matrix_engine::DeltaAnnouncer<'_>) -> matrix_engine::Result<()> {
         match delta.family().family().as_str() {
             "thought" => delta.announce(self.thoughts),
             "tally" => delta.announce_identified(self.tallies),
@@ -91,7 +91,7 @@ impl Fixture {
     }
 
     fn database_path(&self, name: &str) -> PathBuf {
-        self.directory.path().join(format!("{name}.memory"))
+        self.directory.path().join(format!("{name}.matrix"))
     }
 
     /// Twin stores share the store NAME (digests fold it) while living
@@ -192,10 +192,10 @@ impl Registered {
 
 #[derive(Debug, PartialEq, Eq)]
 struct ObservableState {
-    versioned_log: Vec<memory_engine::VersionedCommitLogEntry>,
+    versioned_log: Vec<matrix_engine::VersionedCommitLogEntry>,
     commit_log_length: usize,
-    outbox: Vec<(u64, memory_engine::EntryDigest)>,
-    chain_head: Option<memory_engine::EntryDigest>,
+    outbox: Vec<(u64, matrix_engine::EntryDigest)>,
+    chain_head: Option<matrix_engine::EntryDigest>,
     commit_sequence: u64,
     snapshot: u64,
     thoughts: Vec<Thought>,

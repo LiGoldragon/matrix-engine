@@ -17,7 +17,7 @@
 
 use std::path::PathBuf;
 
-use memory_engine::{
+use matrix_engine::{
     Assertion, Engine, EngineOpen, EngineRecord, EntryDigest, FamilyDirectory, FamilyName,
     QueryPlan, RecordKey, RowMaterializer, SchemaHash, SchemaVersion, TableDescriptor, TableName,
     TableReference, VersionedStoreName, VersioningPolicy,
@@ -28,12 +28,12 @@ use tempfile::TempDir;
 /// The engine-internal counters table, reconstructed by name so a test
 /// can read and rewrite the layout slot and the derived counters
 /// exactly as an old store's on-disk shape would have them.
-const COUNTERS: ::memory::Table<&'static str, u64> =
-    ::memory::Table::new("__memory_engine_counters");
+const COUNTERS: ::matrix::Table<&'static str, u64> =
+    ::matrix::Table::new("__memory_engine_counters");
 /// The engine-internal chain-head slot, reconstructed by name so a test
 /// can delete it to simulate a pre-layout-5 store.
-const CHAIN_HEAD: ::memory::Table<&'static str, EntryDigest> =
-    ::memory::Table::new("__memory_engine_chain_head");
+const CHAIN_HEAD: ::matrix::Table<&'static str, EntryDigest> =
+    ::matrix::Table::new("__memory_engine_chain_head");
 const STORAGE_LAYOUT_KEY: &str = "engine_storage_layout";
 const LATEST_ENTRY_DIGEST_KEY: &str = "latest_entry_digest";
 const COMMIT_LOG_COUNT_KEY: &str = "commit_log_count";
@@ -78,10 +78,10 @@ impl Notes {
 }
 
 impl FamilyDirectory for Notes {
-    fn materialize(&self, row: RowMaterializer<'_>) -> memory_engine::Result<()> {
+    fn materialize(&self, row: RowMaterializer<'_>) -> matrix_engine::Result<()> {
         match row.family().family().as_str() {
             "note" => row.apply(self.notes),
-            other => Err(memory_engine::Error::FamilyUnknown {
+            other => Err(matrix_engine::Error::FamilyUnknown {
                 family: other.to_owned(),
             }),
         }
@@ -100,7 +100,7 @@ impl Fixture {
     }
 
     fn database_path(&self, name: &str) -> PathBuf {
-        self.directory.path().join(format!("{name}.memory"))
+        self.directory.path().join(format!("{name}.matrix"))
     }
 
     fn open_versioned(&self, name: &str) -> Engine {
@@ -122,11 +122,11 @@ impl Fixture {
     /// Open the kernel directly over a store's file — the affordance an
     /// old-store simulation needs to rewrite the layout slot and the
     /// derived slots that a pre-layout-5 store would not have carried.
-    fn open_kernel(&self, name: &str) -> ::memory::Memory {
-        let schema = ::memory::Schema {
+    fn open_kernel(&self, name: &str) -> ::matrix::Matrix {
+        let schema = ::matrix::Schema {
             version: SchemaVersion::new(1),
         };
-        ::memory::Memory::open_with_schema(&self.database_path(name), &schema)
+        ::matrix::Matrix::open_with_schema(&self.database_path(name), &schema)
             .expect("kernel opens")
     }
 }
@@ -334,7 +334,7 @@ fn old_layout_store_without_versioned_log_still_hard_fails_typed() {
     assert!(
         matches!(
             error,
-            memory_engine::Error::StorageLayoutMismatch {
+            matrix_engine::Error::StorageLayoutMismatch {
                 stored: 4,
                 expected: 7,
             }

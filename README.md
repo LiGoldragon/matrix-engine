@@ -1,14 +1,14 @@
-# memory-engine
+# matrix-engine
 
-`memory-engine` is the full database engine library over `memory` and
-`signal-sema`. It executes typed database verbs over component-owned
-`.memory` files.
+`matrix-engine` is the full database engine library over `matrix` and
+`signal-matrix`. It executes typed database verbs over component-owned
+`.matrix` files.
 
 It is library-only: no daemon, no actors, no sockets, no NOTA parser,
 and no Persona-specific contract dependencies.
 
 Current implemented surface: registered record families and the six
-`signal-sema` operation classes `Assert`, `Mutate`, `Retract`, `Match`,
+`signal-matrix` operation classes `Assert`, `Mutate`, `Retract`, `Match`,
 `Subscribe`, and `Validate`. Multi-operation atomicity is structural — `Engine::commit`
 takes a typed `CommitRequest<RecordValue>` (a non-empty sequence of
 `WriteOperation`s for one registered table) and lands it under a single

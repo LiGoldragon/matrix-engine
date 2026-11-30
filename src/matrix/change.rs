@@ -11,7 +11,7 @@ use rkyv::rancor::{self, Strategy};
 use rkyv::validation::Validator;
 use rkyv::validation::archive::ArchiveValidator;
 use rkyv::validation::shared::SharedValidator;
-use signal_sema::SemaOperation;
+use signal_matrix::MatrixOperation;
 
 use crate::commit_log::CommitLog;
 use crate::engine::{COUNTERS, LATEST_COMMIT_SEQUENCE_KEY, LATEST_SNAPSHOT_KEY};
@@ -21,23 +21,23 @@ use crate::{
 };
 
 use super::{
-    ChangeEffect, ChangeIdentifier, ChangeOutcome, ChangeReceipt, Decision, MemoryChange,
+    ChangeEffect, ChangeIdentifier, ChangeOutcome, ChangeReceipt, Decision, MatrixChange,
     StorageFailure, StoragePhase,
 };
 
 /// Every committed change's receipt, keyed by its change identity.
-const CHANGE_RECEIPTS: ::memory::Table<&'static [u8; 32], ChangeReceipt> =
-    ::memory::Table::new("__memory_engine_change_receipts");
+const CHANGE_RECEIPTS: ::matrix::Table<&'static [u8; 32], ChangeReceipt> =
+    ::matrix::Table::new("__memory_engine_change_receipts");
 
 /// Committing a record's typed change and resolving it by its identity.
-pub trait MemoryChanges {
+pub trait MatrixChanges {
     /// Apply one typed change: changed with the durable receipt, refused
     /// with the record's own reason and nothing written, or failed with a
     /// structured storage failure. A change whose identity already
     /// committed answers its recorded receipt and is not applied again.
     fn change<RecordValue>(
         &self,
-        request: MemoryChange<RecordValue>,
+        request: MatrixChange<RecordValue>,
     ) -> ChangeOutcome<RecordValue::Refusal>
     where
         RecordValue: Memorable + EngineStoredValue + Send + Sync + 'static,
@@ -51,10 +51,10 @@ pub trait MemoryChanges {
     fn change_receipt(&self, change: ChangeIdentifier) -> Result<Option<ChangeReceipt>>;
 }
 
-impl MemoryChanges for Engine {
+impl MatrixChanges for Engine {
     fn change<RecordValue>(
         &self,
-        request: MemoryChange<RecordValue>,
+        request: MatrixChange<RecordValue>,
     ) -> ChangeOutcome<RecordValue::Refusal>
     where
         RecordValue: Memorable + EngineStoredValue + Send + Sync + 'static,
@@ -72,7 +72,7 @@ impl MemoryChanges for Engine {
         let stored = self.storage.read(|transaction| {
             let receipt = CHANGE_RECEIPTS.get(transaction, request.identifier().bytes())?;
             let current = table
-                .memory_table()
+                .matrix_table()
                 .get(transaction, key.to_owned_string())?;
             Ok((receipt, current))
         });
@@ -125,7 +125,7 @@ impl MemoryChanges for Engine {
 impl Engine {
     fn admit_change<RecordValue: Memorable>(
         &self,
-        request: &MemoryChange<RecordValue>,
+        request: &MatrixChange<RecordValue>,
     ) -> Result<()> {
         self.ensure_registered(request.table())?;
         if self.staging_guard().is_some() {
@@ -140,7 +140,7 @@ impl Engine {
     /// receipt in one write transaction.
     fn commit_change<RecordValue>(
         &self,
-        request: &MemoryChange<RecordValue>,
+        request: &MatrixChange<RecordValue>,
         effect: ChangeEffect,
         next: &RecordValue,
     ) -> Result<ChangeReceipt>
@@ -154,8 +154,8 @@ impl Engine {
         let table = *request.table();
         let key = request.key().clone();
         let operation = match effect {
-            ChangeEffect::Created => SemaOperation::Assert,
-            ChangeEffect::Replaced => SemaOperation::Mutate,
+            ChangeEffect::Created => MatrixOperation::Assert,
+            ChangeEffect::Replaced => MatrixOperation::Mutate,
         };
         let commit_sequence = self.next_commit_sequence()?;
         let snapshot = self.next_snapshot()?;
@@ -182,7 +182,7 @@ impl Engine {
         let counts = self.log_counts()?;
         self.storage.write(|transaction| {
             table
-                .memory_table()
+                .matrix_table()
                 .insert(transaction, key.to_owned_string(), next)?;
             CommitLog::append_commit(transaction, &entry, counts.next_commit())?;
             self.insert_versioned_entry(transaction, &versioned_entry, counts.next_versioned())?;

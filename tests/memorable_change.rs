@@ -6,8 +6,8 @@
 
 mod note_family;
 
-use memory_engine::{
-    ChangeEffect, ChangeIdentifier, ChangeOutcome, MemoryChange, MemoryChanges, QueryPlan,
+use matrix_engine::{
+    ChangeEffect, ChangeIdentifier, ChangeOutcome, MatrixChange, MatrixChanges, QueryPlan,
     RecordKey, StoragePhase, TableReference,
 };
 use note_family::{Note, NoteChange, NoteRefusal, NoteStore};
@@ -35,7 +35,7 @@ fn a_ready_change_commits_and_answers_its_durable_receipt() {
         .expect("notes register");
     let key = RecordKey::new("alpha");
 
-    let created = engine.change(MemoryChange::new(
+    let created = engine.change(MatrixChange::new(
         notes,
         key.clone(),
         ChangeIdentifier::for_label("write-alpha"),
@@ -48,7 +48,7 @@ fn a_ready_change_commits_and_answers_its_durable_receipt() {
     assert_eq!(created.change(), ChangeIdentifier::for_label("write-alpha"));
     assert_eq!(created.key(), &key);
 
-    let renamed = engine.change(MemoryChange::new(
+    let renamed = engine.change(MatrixChange::new(
         notes,
         key.clone(),
         ChangeIdentifier::for_label("rename-alpha"),
@@ -95,7 +95,7 @@ fn a_repeated_change_identity_answers_its_recorded_receipt_without_replay() {
     let key = RecordKey::new("alpha");
     let identity = ChangeIdentifier::for_label("write-alpha");
 
-    let ChangeOutcome::Changed(first) = engine.change(MemoryChange::new(
+    let ChangeOutcome::Changed(first) = engine.change(MatrixChange::new(
         notes,
         key.clone(),
         identity,
@@ -105,7 +105,7 @@ fn a_repeated_change_identity_answers_its_recorded_receipt_without_replay() {
     };
     // The same identity resent — as after a lost reply — with a different
     // payload: the recorded receipt answers and nothing is replayed.
-    let again = engine.change(MemoryChange::new(
+    let again = engine.change(MatrixChange::new(
         notes,
         key.clone(),
         identity,
@@ -136,7 +136,7 @@ fn a_refused_change_answers_its_typed_reason_and_leaves_every_byte_unchanged() {
         .register_table(store.descriptor_v2())
         .expect("notes register");
     let key = RecordKey::new("alpha");
-    let ChangeOutcome::Changed(_) = engine.change(MemoryChange::new(
+    let ChangeOutcome::Changed(_) = engine.change(MatrixChange::new(
         notes,
         key.clone(),
         ChangeIdentifier::for_label("write-alpha"),
@@ -147,7 +147,7 @@ fn a_refused_change_answers_its_typed_reason_and_leaves_every_byte_unchanged() {
     let before = store.file_bytes();
     let sequence = engine.current_commit_sequence().expect("sequence reads");
 
-    let refused = engine.change(MemoryChange::new(
+    let refused = engine.change(MatrixChange::new(
         notes,
         key.clone(),
         ChangeIdentifier::for_label("blank-rename"),
@@ -157,7 +157,7 @@ fn a_refused_change_answers_its_typed_reason_and_leaves_every_byte_unchanged() {
         matches!(refused, ChangeOutcome::Refused(NoteRefusal::EmptyTitle)),
         "a blank title refuses with the record's reason, got {refused:?}",
     );
-    let missing = engine.change(MemoryChange::new(
+    let missing = engine.change(MatrixChange::new(
         notes,
         RecordKey::new("absent"),
         ChangeIdentifier::for_label("rename-absent"),
@@ -194,7 +194,7 @@ fn a_storage_failure_is_its_own_structured_branch() {
     let engine = store.open();
     // Never registered: the engine cannot admit the change.
     let unregistered = TableReference::<Note>::new(note_family::NOTES);
-    let failed = engine.change(MemoryChange::new(
+    let failed = engine.change(MatrixChange::new(
         unregistered,
         RecordKey::new("alpha"),
         ChangeIdentifier::for_label("write-alpha"),
