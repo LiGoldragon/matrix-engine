@@ -29,7 +29,12 @@ They are the format's names, a compatibility boundary: changing one is a
 format change, and a store written by `memory-engine` opens in
 `matrix-engine` as it was.
 
-## 0.20.0 — A `.memory` store is upgraded into `.matrix` on open
+## 0.20.1 — A `.memory` store is upgraded into `.matrix` on open
+
+A revision: the stored format is unchanged (no table, label or layout
+moves); only the file ending and the open change. matrix-engine 0.20.0
+was carried only by the unpublished branch commits b93632f and d8aa4cd,
+which already held this upgrade; 0.20.1 is the version consumers take.
 
 The file ending of a component's store is now `.matrix`, where it was
 `.memory`. A path not ending `.matrix` opens as given. `Engine::open` and
