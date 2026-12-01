@@ -1,7 +1,7 @@
 {
   description = "The durable matrix engine.";
 
-  inputs.base.url = "github:LiGoldragon/build-base";
+  inputs.base.url = "github:LiGoldragon/build-base/cdb29581330ad962f1a99bd1fe844bf3caf1f5fd";
 
   outputs =
     { self, base }:
