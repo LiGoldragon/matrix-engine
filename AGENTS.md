@@ -24,7 +24,7 @@ Matrix database-operation execution.
 - Matrix operations enter through `signal-matrix` vocabulary. Component
   contracts own their domain-specific public operations and the daemon
   lowers them into engine calls.
-- Prefer improving `matrix-engine` when ethos-derived components expose a
+- Prefer improving `matrix-engine` when Logos-derived components expose a
   reusable storage need. Do not force every component to hand-roll the
   same compatibility shim around a mismatched current API.
 - Human text projection belongs at component CLI boundaries, not here.

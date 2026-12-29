@@ -37,7 +37,7 @@ sections that follow realize it.
   versioned entry lands with a durable mirror outbox row in the same
   write transaction at every choke point. The cited source identifiers `29pb` and `j487` are unresolved; their stated direction is retained here.
 - The engine surface follows the architecture of its users rather than
-  forcing components to build compatibility shims. When an ethos-derived
+  forcing components to build compatibility shims. When a Logos-derived
   component exposes a reusable storage need, the answer is to improve
   this shared engine surface, not to port the component onto a
   mismatched API. The crate stays library-only and component-agnostic:
@@ -48,9 +48,9 @@ sections that follow realize it.
   GC roots, event log persisted with self-resume) before any
   in-memory shortcut, so the on-disk log is authoritative from the
   start rather than retrofitted. The cited source identifier `fosp` is unresolved.
-- The [ethos] component holds the compiled binary runtime [ethos] (O(1)
-  lookup, version-diff and namespace tables); NOTA is the source
-  authoring format, not the runtime shape. The cited source identifier `fosp` is unresolved.
+- A former component, `ethos`, gone since, held the compiled binary
+  runtime (O(1) lookup, version-diff and namespace tables), and NOTA was
+  the source authoring format, not the runtime shape. The cited source identifier `fosp` is unresolved.
 - Every path that introduces entries to a versioned branch routes
   through one reusable `IntakePolicy` admission interface, with
   per-component implementations. `IntakePolicy` is not only a rebase
@@ -142,7 +142,7 @@ sections that follow realize it.
   `TableReference` and either record-provided `RecordKey` values
   (`EngineRecord`) or explicit keys (`KeyedAssertion` /
   `KeyedMutation`) for imported schema/contract record types.
-- Ethos-generated domain tables implement `TableSpecification`. The
+- Logos-generated domain tables implement `TableSpecification`. The
   declaration fixes the stored record type, source-provenanced key type,
   current table coordinate, stable family identity, and schema hash. Its
   generated key projection writes the exact source-declared domain coordinate;
@@ -432,7 +432,7 @@ payload-bearing version replay, table introspection, best-effort
 post-commit subscription delivery for write operations, and durable
 storage through `matrix`.
 
-For ethos contracts that need engine-assigned numeric record identity, a
+For Logos contracts that need engine-assigned numeric record identity, a
 component registers an identified family instead of deriving identity from
 the record payload:
 
