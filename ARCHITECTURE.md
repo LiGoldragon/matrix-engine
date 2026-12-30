@@ -910,3 +910,28 @@ drift to be eliminated as each component converts.
 - `reports/designer/326-v13-spirit-complete-schema-vision.md` — schema language + macro pattern
 - `reports/designer/324-migration-mvp-spirit-handover-re-specification.md` — migration MVP
 - `reports/operator/174-schema-import-header-design-critique-2026-05-24.md` — lowering + AssembledSchema form
+
+## Whole-store backup
+
+A component supplies the destination leaf in an existing durable directory and
+chooses reflink preference or streaming. The library stages a mode-private file
+there. An open Engine takes the kernel write slot, reads the durable commit
+sequence, and captures the opened file's inode. The slot excludes writes even
+from paths outside the engine's logical write mutex. The empty kernel
+transaction rolls back. An immutable-inode archive owner instead opens its
+published archive once; such a writer must publish complete new inodes by
+replacement, never mutate a published inode in place.
+
+The captured copy holds no source lock. In particular, a single-owner
+component can release its own store lock before publishing: file sync comes
+before atomic no-replace publication, and directory sync comes before the
+receipt. An error syncing the directory means the full file was installed but
+its name may not survive loss of power. A killed process can leave a staging
+file, never a partially copied file at the backup name. This is one store's
+cut, not a transaction across stores: restore with the same schema, versioning
+policy, and ordinary owner recovery, away from source and legacy siblings.
+
+Linux reflink shares extents; it reduces the writer pause and initial space,
+not the failure domain. Where unavailable it falls back to streaming, which
+holds the kernel slot for the full read and write of the store. Select
+streaming and a separate filesystem when independent storage is needed.

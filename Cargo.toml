@@ -1,6 +1,6 @@
 [package]
 name         = "matrix-engine"
-version      = "0.20.1"
+version      = "0.20.2"
 edition      = "2024"
 rust-version = "1.89"
 license      = "MIT OR Apache-2.0"
@@ -18,9 +18,12 @@ rkyv = { version = "0.8", default-features = false, features = ["std", "bytechec
 matrix = { git = "https://github.com/LiGoldragon/matrix.git", rev = "403422674d4dfe6e1f5a20a5b1f327dd3ea53535" }
 signal-matrix = { git = "https://github.com/LiGoldragon/signal-matrix.git", rev = "70093dda1bba78aea3c0dc09e1096290beac66ce", default-features = false }
 thiserror = "2"
+tempfile = "3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
-tempfile = "3"
 legacy-memory-engine = { package = "memory-engine", git = "https://github.com/LiGoldragon/memory-engine.git", rev = "32610884907461dc58c6c143f6f9fec0f13695fc" }
 
 [[example]]

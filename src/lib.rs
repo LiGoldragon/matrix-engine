@@ -11,6 +11,7 @@
 //! logged choke points — the storage kernel hands out read access only.
 
 pub mod atomic;
+mod backup;
 pub mod catalog;
 pub mod checkpoint;
 pub mod commit_log;
@@ -47,6 +48,9 @@ pub use ::matrix::{
     Result as StorageKernelResult, SchemaVersion, Table as StorageKernelTable,
 };
 pub use atomic::{AtomicCommit, AtomicCommitReceipt};
+pub use backup::{
+    BackupError, BackupMethod, BackupMode, BackupReceipt, BackupTarget, CapturedBackup,
+};
 pub use catalog::{Catalog, TableRegistration};
 pub use checkpoint::{
     Checkpoint, CheckpointDigest, CheckpointMetadata, CheckpointReceipt, CheckpointSegment,

@@ -88,6 +88,10 @@ const COMPACTION_INTENT_KEY: &str = "pending";
 
 pub struct Engine {
     pub(crate) storage: ::matrix::Matrix,
+    /// A separate, read-only file description for physical captures. Keep
+    /// the opened inode, not a name that could later point to a different
+    /// store. Only a capture holding the kernel write slot moves its cursor.
+    pub(crate) backup_source: std::fs::File,
     /// The conversion this open made when the file was a store sema-engine
     /// wrote.
     sema_conversion: Option<SemaConversion>,
@@ -221,6 +225,7 @@ impl Engine {
                 declared.push((declaration.keying(), declaration.table(), registration));
             }
         }
+        let backup_source = std::fs::File::open(storage.path()).map_err(::matrix::Error::from)?;
         Self::persist_open(
             &storage,
             &layout_plan,
@@ -230,6 +235,7 @@ impl Engine {
         )?;
         Ok(Self {
             storage,
+            backup_source,
             sema_conversion,
             suffix_upgrade: None,
             _legacy_fence: None,
@@ -1393,7 +1399,7 @@ impl Engine {
         Ok(value)
     }
 
-    fn committed_commit_sequence(&self) -> Result<crate::CommitSequence> {
+    pub(crate) fn committed_commit_sequence(&self) -> Result<crate::CommitSequence> {
         let value = self.storage.read(|transaction| {
             Ok(COUNTERS
                 .get(transaction, LATEST_COMMIT_SEQUENCE_KEY)?

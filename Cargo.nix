@@ -722,7 +722,7 @@ rec {
       };
       "matrix-engine" = rec {
         crateName = "matrix-engine";
-        version = "0.20.1";
+        version = "0.20.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "matrix_engine";
@@ -742,9 +742,19 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
+            name = "rustix";
+            packageId = "rustix";
+            target = { target, features }: ("linux" == target."os" or null);
+            features = [ "fs" ];
+          }
+          {
             name = "signal-matrix";
             packageId = "signal-matrix";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
           {
             name = "thiserror";
@@ -756,10 +766,6 @@ rec {
             name = "memory-engine";
             packageId = "memory-engine";
             rename = "legacy-memory-engine";
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
           }
         ];
 

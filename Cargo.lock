@@ -208,12 +208,13 @@ dependencies = [
 
 [[package]]
 name = "matrix-engine"
-version = "0.20.1"
+version = "0.20.2"
 dependencies = [
  "blake3",
  "matrix",
  "memory-engine",
  "rkyv",
+ "rustix",
  "signal-matrix",
  "tempfile",
  "thiserror",
