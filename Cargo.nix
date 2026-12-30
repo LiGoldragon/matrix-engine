@@ -722,7 +722,7 @@ rec {
       };
       "matrix-engine" = rec {
         crateName = "matrix-engine";
-        version = "0.20.2";
+        version = "0.20.3";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "matrix_engine";

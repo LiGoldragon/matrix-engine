@@ -91,7 +91,8 @@ pub struct Engine {
     /// A separate, read-only file description for physical captures. Keep
     /// the opened inode, not a name that could later point to a different
     /// store. Only a capture holding the kernel write slot moves its cursor.
-    pub(crate) backup_source: std::fs::File,
+    #[cfg(target_os = "linux")]
+    pub(crate) backup_source: crate::backup::NativeBackupSource,
     /// The conversion this open made when the file was a store sema-engine
     /// wrote.
     sema_conversion: Option<SemaConversion>,
@@ -225,7 +226,9 @@ impl Engine {
                 declared.push((declaration.keying(), declaration.table(), registration));
             }
         }
-        let backup_source = std::fs::File::open(storage.path()).map_err(::matrix::Error::from)?;
+        #[cfg(target_os = "linux")]
+        let backup_source = crate::backup::NativeBackupSource::open(storage.path())
+            .map_err(::matrix::Error::from)?;
         Self::persist_open(
             &storage,
             &layout_plan,
@@ -235,6 +238,7 @@ impl Engine {
         )?;
         Ok(Self {
             storage,
+            #[cfg(target_os = "linux")]
             backup_source,
             sema_conversion,
             suffix_upgrade: None,
@@ -1695,7 +1699,14 @@ impl Engine {
     /// log already contains everything the checkpoint folds; logging
     /// the fold would make history describe itself.
     pub fn checkpoint(&self) -> Result<CheckpointReceipt> {
-        let _write_guard = self.write_guard();
+        let writer = self.write_guard();
+        self.checkpoint_holding_writer(&writer)
+    }
+
+    fn checkpoint_holding_writer(
+        &self,
+        _writer: &std::sync::MutexGuard<'_, ()>,
+    ) -> Result<CheckpointReceipt> {
         let policy = self
             .versioning_policy
             .as_ref()
@@ -1778,28 +1789,27 @@ impl Engine {
     /// the portable restore artifact an [`ImportSession`] ingests on
     /// the receiving side.
     pub fn latest_checkpoint(&self) -> Result<Option<Checkpoint>> {
-        let Some(sequence) = self
-            .storage
-            .read(|transaction| COUNTERS.get(transaction, LATEST_CHECKPOINT_KEY))?
-        else {
-            return Ok(None);
-        };
-        let metadata = self
-            .storage
-            .read(|transaction| CHECKPOINTS.get(transaction, sequence))?
-            .ok_or(Error::CheckpointRowMissing { sequence })?;
-        let mut segments = Vec::with_capacity(metadata.segments().len());
-        for reference in metadata.segments() {
-            let digest = reference.digest();
-            let segment = self
-                .storage
-                .read(|transaction| CHECKPOINT_SEGMENTS.get(transaction, digest.bytes()))?
-                .ok_or(Error::SegmentMissing { digest })?;
-            segments.push(segment);
+        let checkpoint = self.storage.read(|transaction| {
+            let Some(sequence) = COUNTERS.get(transaction, LATEST_CHECKPOINT_KEY)? else {
+                return Ok(None);
+            };
+            let metadata = CHECKPOINTS
+                .get(transaction, sequence)?
+                .ok_or_else(|| Error::CheckpointRowMissing { sequence }.into_storage())?;
+            let mut segments = Vec::with_capacity(metadata.segments().len());
+            for reference in metadata.segments() {
+                let digest = reference.digest();
+                let segment = CHECKPOINT_SEGMENTS
+                    .get(transaction, digest.bytes())?
+                    .ok_or_else(|| Error::SegmentMissing { digest }.into_storage())?;
+                segments.push(segment);
+            }
+            Ok(Some(Checkpoint::new(metadata, segments)))
+        })?;
+        if let Some(checkpoint) = &checkpoint {
+            checkpoint.verify()?;
         }
-        let checkpoint = Checkpoint::new(metadata, segments);
-        checkpoint.verify()?;
-        Ok(Some(checkpoint))
+        Ok(checkpoint)
     }
 
     /// Compact a verified checkpoint-covered history prefix once the caller
@@ -1813,8 +1823,21 @@ impl Engine {
         retention: crate::VersionedHistoryRetention,
         acknowledgement: VersionedHistoryAcknowledgement,
     ) -> Result<crate::VersionedHistoryCompaction> {
+        let writer = self.write_guard();
+        self.compact_history_holding_writer(retention, acknowledgement, &writer)
+    }
+
+    fn compact_history_holding_writer(
+        &self,
+        retention: crate::VersionedHistoryRetention,
+        acknowledgement: VersionedHistoryAcknowledgement,
+        writer: &std::sync::MutexGuard<'_, ()>,
+    ) -> Result<crate::VersionedHistoryCompaction> {
+        // Choose or build the checkpoint and retire its covered history
+        // under one writer. Otherwise a second compactor can retire the
+        // checkpoint this one is about to keep, including its segments.
         self.validate_history_acknowledgement(acknowledgement)?;
-        let retained_before_checkpoint = self.versioned_commit_log()?.len() as u64;
+        let retained_before_checkpoint = self.log_counts()?.versioned();
         if retained_before_checkpoint <= retention.maximum_live_entries() {
             return Ok(crate::VersionedHistoryCompaction::new(
                 0,
@@ -1828,11 +1851,11 @@ impl Engine {
         // published checkpoint already covering the current head is reused;
         // this is the restart path after a durable compaction intent published
         // and verified it but crashed before advancing the history floor.
-        let current = self.current_commit_sequence()?;
+        let current = self.committed_commit_sequence()?;
         let checkpoint = match self.latest_checkpoint()? {
             Some(checkpoint) if checkpoint.metadata().covered().last() >= current => checkpoint,
             _ => {
-                self.checkpoint()?;
+                self.checkpoint_holding_writer(writer)?;
                 self.latest_checkpoint()?
                     .expect("checkpoint just persisted by Engine::checkpoint")
             }
@@ -1856,7 +1879,6 @@ impl Engine {
             }
         }
 
-        let _write_guard = self.write_guard();
         let log = self.log_plane();
         let (commit_keys, versioned_keys) = log.keys_through(covered)?;
         let counts = log
@@ -1920,11 +1942,12 @@ impl Engine {
     pub fn compact_configured_versioned_history(
         &self,
     ) -> Result<crate::VersionedHistoryCompaction> {
+        let writer = self.write_guard();
         let policy = self
             .versioning_policy
             .as_ref()
             .ok_or_else(|| Error::versioning_not_enabled("compact_configured_versioned_history"))?;
-        let retained = self.versioned_commit_log()?.len() as u64;
+        let retained = self.log_counts()?.versioned();
         if retained <= policy.retention().maximum_live_entries() {
             return Ok(crate::VersionedHistoryCompaction::new(
                 0,
@@ -1941,11 +1964,11 @@ impl Engine {
                 .mirror_head()?
                 .map(VersionedHistoryAcknowledgement::Mirror)
                 .ok_or(Error::HistoryCompactionUnacknowledged {
-                    required: self.current_commit_sequence()?.value(),
+                    required: self.committed_commit_sequence()?.value(),
                     acknowledged: None,
                 })?,
         };
-        self.compact_versioned_history(policy.retention(), acknowledgement)
+        self.compact_history_holding_writer(policy.retention(), acknowledgement, &writer)
     }
 
     /// Apply the finite persisted replay policy after a successful normal

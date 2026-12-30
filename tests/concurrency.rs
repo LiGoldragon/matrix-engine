@@ -282,3 +282,65 @@ fn cached_chain_head_equals_the_fresh_fold_recomputation() {
         "a fresh fold-restored store recomputes the identical chain head",
     );
 }
+
+#[test]
+fn concurrent_history_shortening_keeps_every_acknowledgement_and_checkpoint() {
+    use matrix_engine::{QueryPlan, VersionedHistoryRetention};
+    use std::sync::{Barrier, mpsc};
+
+    let fixture = Fixture::new();
+    let open = || {
+        EngineOpen::new(fixture.database_path("retention"), SchemaVersion::new(1))
+            .with_family(&fixture.descriptor())
+            .with_versioning(
+                VersioningPolicy::new(VersionedStoreName::new("retention"))
+                    .with_retention(VersionedHistoryRetention::new(8)),
+            )
+    };
+    let mut engine = Engine::open(open()).unwrap();
+    let table = engine.register_table(fixture.descriptor()).unwrap();
+    let workers = 4;
+    let writes = 100;
+    let barrier = Barrier::new(workers);
+    let (answer, answers) = mpsc::channel();
+    thread::scope(|group| {
+        for worker in 0..workers {
+            let engine = &engine;
+            let barrier = &barrier;
+            let answer = answer.clone();
+            group.spawn(move || {
+                barrier.wait();
+                for index in 0..writes {
+                    let key = format!("concurrent-{worker}-{index}");
+                    let kept = engine.assert(Assertion::new(table, Note::new(&key, key.clone())));
+                    answer.send(kept).unwrap();
+                    engine
+                        .latest_checkpoint()
+                        .expect("a checkpoint is read from one cut");
+                }
+            });
+        }
+    });
+    drop(answer);
+    let mut sequences: Vec<_> = answers
+        .into_iter()
+        .map(|ack| {
+            ack.expect("a kept write receives its receipt")
+                .commit_sequence()
+                .value()
+        })
+        .collect();
+    sequences.sort_unstable();
+    let total = (workers * writes) as u64;
+    assert_eq!(sequences, (1..=total).collect::<Vec<_>>());
+    drop(engine);
+    let engine = Engine::open(open()).unwrap();
+    assert!(engine.versioned_commit_log().unwrap().len() <= 8);
+    assert!(engine.latest_checkpoint().unwrap().is_some());
+    let snapshot = engine.match_records(QueryPlan::all(table)).unwrap();
+    assert_eq!(snapshot.records().len() as u64, total);
+    let kept = engine
+        .assert(Assertion::new(table, Note::new("reopened", "written")))
+        .unwrap();
+    assert_eq!(kept.commit_sequence().value(), total + 1);
+}

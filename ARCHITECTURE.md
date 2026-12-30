@@ -913,25 +913,36 @@ drift to be eliminated as each component converts.
 
 ## Whole-store backup
 
-A component supplies the destination leaf in an existing durable directory and
-chooses reflink preference or streaming. The library stages a mode-private file
-there. An open Engine takes the kernel write slot, reads the durable commit
-sequence, and captures the opened file's inode. The slot excludes writes even
-from paths outside the engine's logical write mutex. The empty kernel
-transaction rolls back. An immutable-inode archive owner instead opens its
-published archive once; such a writer must publish complete new inodes by
-replacement, never mutate a published inode in place.
+On Linux the caller supplies an unused bundle name, not a path: capture
+stages a private directory beside the opened store. An open Engine takes
+the kernel write slot, reads the durable commit sequence, and captures
+the pinned store inode. The slot excludes writes even from paths outside
+the engine's logical writer mutex. The empty kernel transaction rolls
+back. An archive owner can instead open its published inode once, if its
+writers only replace complete inodes and never edit one in place.
 
-The captured copy holds no source lock. In particular, a single-owner
-component can release its own store lock before publishing: file sync comes
-before atomic no-replace publication, and directory sync comes before the
-receipt. An error syncing the directory means the full file was installed but
-its name may not survive loss of power. A killed process can leave a staging
-file, never a partially copied file at the backup name. This is one store's
-cut, not a transaction across stores: restore with the same schema, versioning
-policy, and ordinary owner recovery, away from source and legacy siblings.
+The caller sets a nonzero free-space reserve. The library budgets the
+entire logical length, even for a reflink, and allows for the bundle
+metadata. It checks the free room before capture, during streaming, and
+again before publishing. These checks do not reserve space against
+unrelated filesystem users. Reflink shares extents without separating the
+failure domains. A streaming fallback holds the kernel slot while moving
+bytes on the source filesystem; a slow local disk can still slow writes.
 
-Linux reflink shares extents; it reduces the writer pause and initial space,
-not the failure domain. Where unavailable it falls back to streaming, which
-holds the kernel slot for the full read and write of the store. Select
-streaming and a separate filesystem when independent storage is needed.
+The captured copy holds no source lock. Publication hashes and syncs the
+data, writes and syncs a receipt with the digest, size, method, and Matrix
+sequence (if any), syncs the private directory, then installs the bundle
+without overwriting an older one. It returns a receipt only after syncing
+the parent directory. If that last sync fails, the complete bundle is
+visible but its name isn't known durable. A killed process can leave a
+recognizable `.matrix-backup-unfinished-*` stage, not a partial bundle
+at the requested name. Carry the finished directory elsewhere only after
+publication; no writes to a transport destination can hold the store.
+
+`restore_backup` checks the receipt and verifies the complete copy before
+publishing a separate writable file at an unused name. A mismatch leaves
+no file at that name. The digest and receipt checksum detect accidental
+damage, not malicious replacement of a whole bundle. Open only the
+restored file with the ordinary owner, schema, versioning policy, and
+recovery, away from source and legacy siblings. This is one store's
+cut, not a transaction across stores.
