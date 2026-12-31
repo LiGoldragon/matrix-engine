@@ -17,6 +17,7 @@ pub struct EngineOpen {
     path: PathBuf,
     schema: Schema,
     versioning_policy: Option<VersioningPolicy>,
+    caller_managed_history: bool,
     families: Vec<FamilyDeclaration>,
     fault: Option<OpenFault>,
 }
@@ -27,6 +28,7 @@ impl EngineOpen {
             path: path.into(),
             schema: Schema { version },
             versioning_policy: None,
+            caller_managed_history: false,
             families: Vec::new(),
             fault: None,
         }
@@ -34,6 +36,14 @@ impl EngineOpen {
 
     pub fn with_versioning(mut self, policy: VersioningPolicy) -> Self {
         self.versioning_policy = Some(policy);
+        self
+    }
+
+    /// Defer raw replay compaction to explicit calls by the owner of this
+    /// handle. The caller remains responsible for enforcing finite retention
+    /// at its recovery boundaries. This changes no persisted policy.
+    pub fn with_caller_managed_history(mut self) -> Self {
+        self.caller_managed_history = true;
         self
     }
 
@@ -64,6 +74,10 @@ impl EngineOpen {
 
     pub fn versioning_policy(&self) -> Option<&VersioningPolicy> {
         self.versioning_policy.as_ref()
+    }
+
+    pub(crate) fn caller_managed_history(&self) -> bool {
+        self.caller_managed_history
     }
 
     pub fn families(&self) -> &[FamilyDeclaration] {

@@ -100,6 +100,7 @@ pub struct Engine {
     pub(crate) catalog: Catalog,
     pub(crate) subscriptions: SubscriptionRegistry,
     pub(crate) versioning_policy: Option<VersioningPolicy>,
+    caller_managed_history: bool,
     /// Serializes the engine's own read-compute-write path so two
     /// `&self` callers cannot each read the same chain head, commit
     /// sequence, or duplicate-key state and race their writes. Held
@@ -151,13 +152,9 @@ impl Engine {
     /// This is the sole startup surface for components with registered tables.
     pub fn open_recovering(request: EngineOpen, directory: &dyn FamilyDirectory) -> Result<Self> {
         let engine = Self::open_unrecovered(request)?;
-        let recovered = engine.resume_compaction(directory).and_then(|()| {
-            if engine.versioning_policy.is_some() {
-                engine.compact_configured_versioned_history().map(|_| ())
-            } else {
-                Ok(())
-            }
-        });
+        let recovered = engine
+            .resume_compaction(directory)
+            .and_then(|()| engine.maintain_versioned_history());
         match recovered {
             Ok(()) => Ok(engine),
             Err(refusal) => Err(engine.refused(refusal)),
@@ -236,6 +233,7 @@ impl Engine {
             catalog,
             subscriptions: SubscriptionRegistry::new(),
             versioning_policy: request.versioning_policy().cloned(),
+            caller_managed_history: request.caller_managed_history(),
             write_lock: std::sync::Mutex::new(()),
             staging: std::sync::Mutex::new(None),
             compaction_fault: std::sync::Mutex::new(None),
@@ -1429,6 +1427,11 @@ impl Engine {
         self.log_plane().versioned_entries()
     }
 
+    /// Count retained durable versioned entries without reading their payloads.
+    pub fn retained_versioned_entries(&self) -> Result<u64> {
+        Ok(self.log_plane().counts()?.versioned())
+    }
+
     fn versioned_commit_log_from_sequence(
         &self,
         start: crate::CommitSequence,
@@ -1943,9 +1946,9 @@ impl Engine {
     }
 
     /// Apply the finite persisted replay policy after a successful normal
-    /// write. A store without durable versioning has no raw history to trim.
+    /// write unless the owner of this handle manages the trim boundary.
     pub(crate) fn maintain_versioned_history(&self) -> Result<()> {
-        if self.versioning_policy.is_some() {
+        if self.versioning_policy.is_some() && !self.caller_managed_history {
             self.compact_configured_versioned_history()?;
         }
         Ok(())
@@ -2320,8 +2323,10 @@ impl Engine {
                 self.resume_compaction(directory)
             }
             CompactionPhase::Checkpointed => {
-                self.compact_configured_versioned_history()?;
-                self.interrupt_compaction_at(CompactionFault::AfterHistoryFloorAdvanced)?;
+                if !self.caller_managed_history {
+                    self.compact_configured_versioned_history()?;
+                    self.interrupt_compaction_at(CompactionFault::AfterHistoryFloorAdvanced)?;
+                }
                 self.storage.write(|transaction| {
                     COMPACTION_INTENT.remove(transaction, COMPACTION_INTENT_KEY)
                 })?;

@@ -265,6 +265,68 @@ fn configured_finite_policy_compacts_at_lifecycle_boundary() {
 }
 
 #[test]
+fn caller_managed_history_survives_writes_and_recovery_until_explicitly_trimmed() {
+    let fixture = Fixture::new();
+    let request = EngineOpen::new(fixture.path(), SchemaVersion::new(1)).with_versioning(
+        VersioningPolicy::new(VersionedStoreName::new("history"))
+            .with_retention(VersionedHistoryRetention::new(0)),
+    );
+    let managed = request.clone().with_caller_managed_history();
+    let mut engine = Engine::open(managed.clone()).expect("caller-managed open");
+    let table = engine
+        .register_table(fixture.table())
+        .expect("table registers");
+    let receipt = engine
+        .commit_atomic(
+            engine
+                .begin_atomic_commit()
+                .assert(table, Thought::new("source", "first")),
+        )
+        .expect("atomic write keeps its own source");
+    engine
+        .assert(Assertion::new(table, Thought::new("retire", "second")))
+        .expect("another write also leaves the source");
+    engine
+        .begin_compaction()
+        .expect("materialized retirement begins");
+    engine
+        .retract(Retraction::new(table, RecordKey::new("retire")))
+        .expect("stage retirement");
+    assert!(engine.park_compaction().expect("retirement parked"));
+    drop(engine);
+
+    let engine = Engine::open_recovering(managed, &ThoughtDirectory { table })
+        .expect("recover retirement without implicit replay trim");
+    assert_eq!(engine.retained_versioned_entries().unwrap(), 3);
+    assert!(
+        engine
+            .versioned_commit_log()
+            .unwrap()
+            .iter()
+            .any(|entry| { entry.commit_sequence() == receipt.commit_sequence() })
+    );
+    assert!(
+        engine
+            .compact_configured_versioned_history()
+            .unwrap()
+            .compacted_entries()
+            > 0
+    );
+    assert!(engine.versioned_commit_log().unwrap().is_empty());
+    assert_eq!(engine.retained_versioned_entries().unwrap(), 0);
+    drop(engine);
+
+    let mut engine = Engine::open(request).expect("the same file opens with the default policy");
+    let table = engine
+        .register_table(fixture.table())
+        .expect("table registers");
+    engine
+        .assert(Assertion::new(table, Thought::new("automatic", "third")))
+        .unwrap();
+    assert!(engine.versioned_commit_log().unwrap().is_empty());
+}
+
+#[test]
 fn every_durable_compaction_phase_recovers_retraction_heavy_history_after_restart() {
     for fault in [
         CompactionFault::AfterPlanPersisted,

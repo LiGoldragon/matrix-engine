@@ -1,5 +1,14 @@
 # Upgrades
 
+## 0.20.2 — Caller-managed raw history
+
+`EngineOpen::with_caller_managed_history()` leaves raw replay compaction to
+explicit calls by this handle's owner, including after recovery. The owner must
+enforce finite retention at its own safe boundary. Without opt-in, normal
+writes and recovery still apply the configured policy automatically. Neither
+the persisted policy nor the store format changes. Owners can check
+`Engine::retained_versioned_entries()` without reading the replay payloads.
+
 ## 0.20.0 — Renamed from memory-engine to matrix-engine
 
 The crate, repository and public names were renamed: crate
